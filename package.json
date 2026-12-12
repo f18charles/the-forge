@@ -1,0 +1,12 @@
+{
+  "name": "forge",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "pnpm --filter desktop tauri dev",
+    "build": "pnpm --filter desktop tauri build",
+    "ui": "pnpm --filter desktop dev:ui",
+    "lint": "pnpm --filter desktop lint",
+    "test:rust": "cargo test --workspace"
+  }
+}
