@@ -28,6 +28,7 @@ struct ProjectState {
     store: Arc<Store>,
     audit: Arc<Mutex<AuditLog>>,
     runners: Mutex<HashMap<String, Arc<SessionRunner>>>,
+    conflicts: Arc<Mutex<HashMap<String, Conflict>>>,
     _watcher: Option<WatcherHandle>,
 }
 
@@ -76,6 +77,24 @@ impl Core {
             transcripts.insert(s.id.clone(), store.load_transcript(&s.id).unwrap_or_default());
         }
 
+        // Track conflicts so a resync or snapshot can restore a suspended run.
+        let conflicts: Arc<Mutex<HashMap<String, Conflict>>> = Arc::new(Mutex::new(HashMap::new()));
+        {
+            let tracked = conflicts.clone();
+            let mut rx = self.bus.subscribe();
+            tokio::spawn(async move {
+                loop {
+                    match rx.recv().await {
+                        Ok(CoreEvent::ConflictRaised(c)) | Ok(CoreEvent::ConflictUpdated(c)) => {
+                            tracked.lock().unwrap().insert(c.id.clone(), c);
+                        }
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
+            });
+        }
+
         let st = ProjectState {
             project,
             overlay,
@@ -84,6 +103,7 @@ impl Core {
             store,
             audit,
             runners: Mutex::new(HashMap::new()),
+            conflicts,
             _watcher: watcher,
         };
         let mut guard = self.state.lock().unwrap();
@@ -118,7 +138,12 @@ impl Core {
             sessions,
             transcripts,
             pending,
-            conflicts: Vec::new(),
+            conflicts: {
+                let mut list: Vec<Conflict> =
+                    st.conflicts.lock().unwrap().values().cloned().collect();
+                list.sort_by_key(|c| c.created_at);
+                list
+            },
             processes: self.term.list(),
             errors: Vec::new(),
             usage: forge_protocol::UsageInfo::default(),
@@ -345,6 +370,24 @@ impl Core {
     }
 
     pub async fn resolve_conflict(&self, id: &str, d: ConflictDecision) -> ForgeResult<Conflict> {
+        let status = match d {
+            ConflictDecision::Approve => ConflictStatus::Approved,
+            ConflictDecision::Keep => ConflictStatus::Kept,
+            ConflictDecision::Discuss => ConflictStatus::Discussing,
+        };
+
+        // Update the tracked record first so the returned conflict is the real one.
+        let updated = {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().ok_or_else(|| ForgeError::not_found("no project open"))?;
+            let mut map = st.conflicts.lock().unwrap();
+            let c = map
+                .get_mut(id)
+                .ok_or_else(|| ForgeError::not_found(format!("unknown conflict: {id}")))?;
+            c.status = status;
+            c.clone()
+        };
+
         let tx = self.conflict_waiters.lock().unwrap().remove(id);
         if let Some(tx) = tx {
             let _ = tx.send(ConflictDecisionPayload {
@@ -352,25 +395,8 @@ impl Core {
                 decision: d.clone(),
             });
         }
-        let status = match d {
-            ConflictDecision::Approve => ConflictStatus::Approved,
-            ConflictDecision::Keep => ConflictStatus::Kept,
-            ConflictDecision::Discuss => ConflictStatus::Discussing,
-        };
-        let c = Conflict {
-            id: id.to_string(),
-            session_id: String::new(),
-            rule_source: String::new(),
-            rule: String::new(),
-            description: String::new(),
-            evidence: Vec::new(),
-            proposed_flow: Vec::new(),
-            reasoning: String::new(),
-            status,
-            created_at: now_ms(),
-        };
-        self.bus.emit(CoreEvent::ConflictUpdated(c.clone()));
-        Ok(c)
+        self.bus.emit(CoreEvent::ConflictUpdated(updated.clone()));
+        Ok(updated)
     }
 
     pub async fn read_context_file(&self, name: &str) -> ForgeResult<String> {
@@ -458,12 +484,6 @@ fn language_for(path: &str) -> String {
     .to_string()
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
 
 // Silence: ErrorSource/ErrorItem imported for future enrichment.
 #[allow(dead_code)]

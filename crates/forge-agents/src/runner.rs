@@ -293,7 +293,7 @@ impl SessionRunner {
 
                 let outcome = toolset.call(&tc.name, tc.args.clone()).await;
                 let duration = started.elapsed().as_millis() as u64;
-                let (status, content) = match outcome {
+                let (status, content, suspended) = match outcome {
                     ToolOutcome::Ok(s) => {
                         let pending = s.starts_with("staged for review:");
                         if pending {
@@ -301,16 +301,16 @@ impl SessionRunner {
                                 staged_this_run.push(p);
                             }
                         }
-                        (forge_protocol::ToolCallStatus::Ok, s)
+                        (forge_protocol::ToolCallStatus::Ok, s, false)
                     }
-                    ToolOutcome::Err(e) => (forge_protocol::ToolCallStatus::Error, format!("error: {e}")),
+                    ToolOutcome::Err(e) => (
+                        forge_protocol::ToolCallStatus::Error,
+                        format!("error: {e}"),
+                        false,
+                    ),
                     ToolOutcome::NeedsUser(conflict) => {
-                        let Some(c) = self.handle_conflict(conflict, &sid).await? else {
-                            // "discuss" keeps the run suspended; the next user
-                            // message starts a fresh run.
-                            return Ok(());
-                        };
-                        (forge_protocol::ToolCallStatus::Ok, c)
+                        let (c, suspended) = self.handle_conflict(conflict, &sid).await?;
+                        (forge_protocol::ToolCallStatus::Ok, c, suspended)
                     }
                 };
 
@@ -331,11 +331,27 @@ impl SessionRunner {
                 };
                 self.deps.store.append_history(&sid, &tool_msg)?;
                 history.push(tool_msg);
+
+                if suspended {
+                    // Rule 5: "discuss" keeps the loop suspended. Finalize what
+                    // was already staged so nothing becomes invisible to review.
+                    self.finalize(&final_text, &staged_this_run)?;
+                    self.set_state(SessionState::WaitingForUser, "discussing", 0.5);
+                    return Ok(());
+                }
             }
         }
 
         // 6. Finalize.
-        let files = parse_summary_files(&final_text);
+        self.finalize(&final_text, &staged_this_run)?;
+        self.set_state(SessionState::Idle, "done", 1.0);
+        Ok(())
+    }
+
+    /// Mark summary files, publish the pending list, and request review for files
+    /// staged during this run.
+    fn finalize(&self, final_text: &str, staged_this_run: &[String]) -> Result<(), ForgeError> {
+        let files = parse_summary_files(final_text);
         if let Ok(mut ov) = self.deps.tool_deps.overlay.lock() {
             ov.mark_mentioned(&files);
         }
@@ -370,8 +386,6 @@ impl SessionRunner {
                 });
             }
         }
-
-        self.set_state(SessionState::Idle, "done", 1.0);
         Ok(())
     }
 
@@ -379,7 +393,7 @@ impl SessionRunner {
         &self,
         mut conflict: Conflict,
         sid: &str,
-    ) -> Result<Option<String>, ForgeError> {
+    ) -> Result<(String, bool), ForgeError> {
         // Store and emit.
         if conflict.session_id.is_empty() {
             conflict.session_id = sid.to_string();
@@ -421,10 +435,12 @@ impl SessionRunner {
         let content = match payload.decision {
             ConflictDecision::Approve => "approved by user, continue".to_string(),
             ConflictDecision::Keep => {
-                // Reject the staged file if the conflict came from write_file.
-                if let Some(p) = conflict.evidence.first() {
+                // Reject the staged file. Architecture evidence is "path:line";
+                // protected-path and shell evidence is the raw path/command.
+                if let Some(e) = conflict.evidence.first() {
+                    let path = strip_line_suffix(e);
                     if let Ok(mut ov) = self.deps.tool_deps.overlay.lock() {
-                        let _ = ov.reject(p);
+                        let _ = ov.reject(path);
                     }
                 }
                 "user kept the architecture; re-plan within the rules".to_string()
@@ -432,11 +448,22 @@ impl SessionRunner {
             ConflictDecision::Discuss => {
                 // Rule 5: "discuss" keeps the loop suspended and shows a chat prompt.
                 self.set_state(SessionState::WaitingForUser, "discussing", 0.5);
-                return Ok(None);
+                return Ok((
+                    "user wants to discuss; nothing proceeds until they reply".to_string(),
+                    true,
+                ));
             }
         };
         self.set_state(SessionState::Running, "resuming", 0.6);
-        Ok(Some(content))
+        Ok((content, false))
+    }
+}
+
+/// Strip a trailing ":<line>" from an evidence entry such as "src/api/x.ts:12".
+fn strip_line_suffix(evidence: &str) -> &str {
+    match evidence.rsplit_once(':') {
+        Some((path, line)) if !line.is_empty() && line.chars().all(|c| c.is_ascii_digit()) => path,
+        _ => evidence,
     }
 }
 

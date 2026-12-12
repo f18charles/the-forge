@@ -50,8 +50,20 @@ Created:
 - `forge-audit`, `forge-index`, `forge-context`, `forge-protocol`: clippy-only fixes
   (`collapsible_if`, `manual_div_ceil`, `trim_split_whitespace`, unused variable, dead-code
   allowance on the index's private `FileEntry`, `large_enum_variant` allowance on `CoreEvent`).
-- Runner behaviour: a `discuss` decision used to resume the loop. It now leaves the session in
-  `waitingForUser`, per trust rule 5.
+- Runner behaviour: a `discuss` decision used to resume the loop. It now finalizes what was
+  already staged, writes a tool reply into the session history (so the next prompt does not replay
+  an orphaned tool call), and leaves the session in `waitingForUser`, per trust rule 5.
+- Runner `keep` rejected the wrong string: architecture evidence is `path:line`, so the overlay
+  lookup always failed. The line suffix is now stripped before `reject`.
+- `write_file` now appends the `Staged` audit entry before the architecture check, so a staging that
+  raises a conflict is still audited.
+- `forge-core` keeps a conflict map for the open project, fills it from `conflictRaised` and
+  `conflictUpdated`, and `resolve_conflict` updates and returns that real record instead of a
+  fabricated one. `snapshot` now returns those conflicts.
+- `forge-desktop` no longer emits the `forge://resync` event, which was not part of the protocol.
+  Bus lag is logged only.
+- `CreateSessionArgs.role` is now the `Role` enum instead of a `String`.
+- `StatusBar`: the branch item no longer opens the terminal drawer.
 - `forge-core::settings`: `save_settings` was split into `save_settings` and
   `save_settings_to(path, settings)` so the "no key in settings.json" rule can be tested against
   a temporary path instead of the real user config directory.
@@ -65,8 +77,8 @@ Created:
     a case-only duplicate detected by `tsc`.
   - `DiffPane.tsx`: removed the invalid `tabSize` option from `IDiffEditorConstructionOptions`.
   - `bridge/mock.ts`: removed an unused import.
-- `package.json` scripts unchanged. `pnpm-workspace.yaml` gained
-  `onlyBuiltDependencies: [esbuild]`, required by pnpm 12 before Vite can run.
+- `package.json` scripts unchanged. `pnpm-workspace.yaml` allows the esbuild install script
+  (pnpm 12 rewrote the key to `allowBuilds: { esbuild: true }`), which Vite needs. CI pins pnpm 12.
 - `pnpm-lock.yaml` and `Cargo.lock` are committed for reproducible installs.
 
 ## Tests added
@@ -79,6 +91,7 @@ Created:
     file never reaches disk; resolving with `approve` resumes the loop.
   - `discuss_keeps_the_run_suspended` — `discuss` leaves the session in `waitingForUser` and does
     not call the provider again.
+  - `keep_rejects_the_staged_file` — `keep` rejects the staged file whose evidence is `path:line`.
 - `crates/forge-core/tests/settings_secret.rs`:
   - `api_key_never_written_to_settings_file` — `save_settings_to` writes `apiKeySet: false` and
     no key.
@@ -125,12 +138,19 @@ No agent tool writes outside the overlay.
 4. **Ubuntu build and packaging** — not run; only Windows was built. The CI workflow covers both
    platforms once pushed.
 5. **Monaco offline loading and terminal behaviour on both OSes** — not exercised at runtime.
-6. **Shell approval does not re-run the command.** The approval conflict is raised and resolved,
+6. **Snapshot conflicts are only complete while the core is open.** The map is filled from events;
+   conflicts raised before the project was opened are not restored from disk.
+7. **Shell approval does not re-run the command.** The approval conflict is raised and resolved,
    but the runner only returns "approved by user, continue" to the model; it does not execute the
    approved command itself. The model must retry the tool call with `approved: true`. This is a
    behaviour gap against the intent of trust rule 6 and needs a design decision.
-7. **`forge-agents` has no unit tests for providers, prompt parsing or the store.** None were
+8. **`forge-agents` has no unit tests for providers, prompt parsing or the store.** None were
    listed in the batch specs beyond the invariants above.
+9. **Deferred minor findings:** `stopSession` cannot interrupt a run that is suspended on a
+   conflict; the gate's `status()` token count omits the `=== name ===` headers that `pass()`
+   counts; `provider`, `theme` and `editor.defaultView` are `String` in Rust while the TypeScript
+   union is narrower; the terminal drawer shows only the active process and drops output produced
+   before it mounts; `acceptFile` requires a cached diff.
 
 ## Known v1 gaps (from the integration prompt; left as specified)
 

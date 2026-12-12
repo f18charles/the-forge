@@ -31,13 +31,7 @@ pub async fn read_file(state: State<'_, AppState>, args: ReadFileArgs) -> Result
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn create_session(state: State<'_, AppState>, args: CreateSessionArgs) -> Result<SessionInfo, ForgeError> {
-    let role = match args.role.as_str() {
-        "architect" => forge_protocol::Role::Architect,
-        "backend" => forge_protocol::Role::Backend,
-        "tests" => forge_protocol::Role::Tests,
-        _ => forge_protocol::Role::Custom,
-    };
-    state.core.create_session(role, &args.name).await
+    state.core.create_session(args.role, &args.name).await
 }
 
 #[tauri::command(rename_all = "camelCase")]

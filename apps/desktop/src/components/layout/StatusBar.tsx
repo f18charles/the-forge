@@ -55,7 +55,7 @@ export default function StatusBar() {
   return (
     <footer className="flex items-center justify-between h-6 bg-primary text-black text-[11px] shrink-0 select-none">
       <div className="flex items-center h-full">
-        <Item onClick={() => toggleTerminal(true)}>
+        <Item>
           ⎇ {git.branch}
           {git.dirty ? "*" : ""}
         </Item>

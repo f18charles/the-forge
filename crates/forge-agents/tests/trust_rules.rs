@@ -249,3 +249,51 @@ async fn discuss_keeps_the_run_suspended() {
     assert_eq!(calls.load(Ordering::SeqCst), 1, "discuss must not resume the loop");
     assert_eq!(overlay.lock().unwrap().pending_count(), 1);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keep_rejects_the_staged_file() {
+    let dir = TempDir::new().unwrap();
+    write_project(dir.path());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let tx_slot: Arc<Mutex<Option<oneshot::Sender<ConflictDecisionPayload>>>> =
+        Arc::new(Mutex::new(None));
+    let (deps, mut rx, overlay) = build_deps(dir.path(), calls.clone(), tx_slot.clone()).await;
+    let runner = Arc::new(SessionRunner::new(session(), deps));
+    let handle = runner.spawn("add a route".to_string());
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(CoreEvent::SessionUpdated(info)) = rx.recv().await {
+                if info.state == SessionState::WaitingForUser {
+                    return;
+                }
+            }
+        }
+    })
+    .await
+    .expect("runner must suspend on the conflict");
+
+    let sender = tx_slot.lock().unwrap().take().expect("conflict sender");
+    sender
+        .send(ConflictDecisionPayload {
+            conflict_id: "conflict".into(),
+            decision: ConflictDecision::Keep,
+        })
+        .unwrap();
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(CoreEvent::SessionUpdated(info)) = rx.recv().await {
+                if info.state == SessionState::Idle {
+                    return;
+                }
+            }
+        }
+    })
+    .await
+    .expect("runner must resume after keep");
+    handle.await.unwrap();
+
+    assert_eq!(overlay.lock().unwrap().pending_count(), 0);
+    assert!(!dir.path().join("src/api/routes.ts").exists());
+}
