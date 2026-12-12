@@ -1,0 +1,25 @@
+[package]
+name = "forge-agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+forge-protocol = { path = "../forge-protocol" }
+forge-overlay = { path = "../forge-overlay" }
+forge-audit = { path = "../forge-audit" }
+forge-context = { path = "../forge-context" }
+forge-index = { path = "../forge-index" }
+forge-term = { path = "../forge-term" }
+tokio = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "json", "rustls-tls"] }
+futures = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rusqlite = { version = "0.31", features = ["bundled"] }
+ignore = "0.4"
+regex = "1"
+uuid = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }

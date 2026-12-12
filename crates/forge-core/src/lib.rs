@@ -1,0 +1,10 @@
+//! The façade: one object the app talks to. No Tauri here.
+
+pub mod bus;
+pub mod core;
+pub mod git;
+pub mod project;
+pub mod settings;
+pub mod watcher;
+
+pub use core::Core;

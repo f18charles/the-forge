@@ -1,0 +1,111 @@
+use super::{ToolDeps, ToolOutcome};
+use crate::providers::ToolSpec;
+use forge_audit::AuditKind;
+use forge_index::check_staged;
+use forge_protocol::{Conflict, ConflictStatus};
+use serde_json::json;
+
+pub fn spec() -> ToolSpec {
+    ToolSpec {
+        name: "write_file".to_string(),
+        description: "Stage a file for human review. Never writes to disk directly.".to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string" },
+                "content": { "type": "string" }
+            },
+            "required": ["path", "content"]
+        }),
+    }
+}
+
+pub async fn run(deps: &ToolDeps, session_id: &str, args: &serde_json::Value) -> ToolOutcome {
+    let Some(path) = args.get("path").and_then(|p| p.as_str()) else {
+        return ToolOutcome::Err("missing path".to_string());
+    };
+    let Some(content) = args.get("content").and_then(|c| c.as_str()) else {
+        return ToolOutcome::Err("missing content".to_string());
+    };
+
+    // (1) protected path check.
+    for pat in &deps.settings.protected_paths {
+        if let Ok(g) = globset::Glob::new(pat) {
+            let m = g.compile_matcher();
+            if m.is_match(path) {
+                return ToolOutcome::NeedsUser(Conflict {
+                    id: format!("protected-{}", uuid::Uuid::new_v4()),
+                    session_id: session_id.to_string(),
+                    rule_source: "protectedPaths".to_string(),
+                    rule: format!("protected path: {pat}"),
+                    description: format!("Agent wants to edit protected file {path}."),
+                    evidence: vec![path.to_string()],
+                    proposed_flow: vec![
+                        "Approve editing this protected file".to_string(),
+                        "Keep it unchanged".to_string(),
+                    ],
+                    reasoning: String::new(),
+                    status: ConflictStatus::Open,
+                    created_at: chrono_now_ms(),
+                });
+            }
+        }
+    }
+
+    // (2) Stage.
+    let pending = match deps.overlay.lock() {
+        Ok(mut ov) => match ov.stage(path, content.to_string(), session_id) {
+            Ok(p) => p,
+            Err(e) => return ToolOutcome::Err(e.message),
+        },
+        Err(_) => return ToolOutcome::Err("overlay poisoned".to_string()),
+    };
+
+    // (3) Update index with staged content and run the rules check.
+    let staged_all: Vec<(String, String)> = match deps.overlay.lock() {
+        Ok(ov) => ov
+            .list()
+            .into_iter()
+            .filter_map(|p| ov.read_through(&p.path).ok().flatten().map(|c| (p.path, c)))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    let violations = {
+        let mut idx = match deps.index.lock() {
+            Ok(i) => i,
+            Err(_) => return ToolOutcome::Err("index poisoned".to_string()),
+        };
+        idx.update_file(path, content);
+        check_staged(&idx, &deps.rules, &staged_all)
+    };
+
+    if !violations.is_empty() {
+        let conflict = forge_index::violation_to_conflict(&violations, session_id, ".forge/rules.toml");
+        return ToolOutcome::NeedsUser(conflict);
+    }
+
+    // (4) Audit.
+    if let Ok(mut a) = deps.audit.lock() {
+        let _ = a.append(
+            Some(session_id),
+            AuditKind::Staged,
+            json!({
+                "path": path,
+                "additions": pending.additions,
+                "deletions": pending.deletions,
+            }),
+        );
+    }
+
+    ToolOutcome::Ok(format!(
+        "staged for review: {} (+{} −{})",
+        path, pending.additions, pending.deletions
+    ))
+}
+
+fn chrono_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}

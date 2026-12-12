@@ -1,0 +1,469 @@
+use crate::budget::Budget;
+use crate::prompt::{parse_summary_files, system_prompt};
+use crate::providers::{ChatMessage, ChatRequest, LlmProvider, StreamChunk};
+use crate::store::Store;
+use crate::tools::{ToolDeps, ToolOutcome, ToolSet};
+use forge_audit::AuditKind;
+use forge_context::ContextGate;
+use forge_protocol::{
+    Conflict, ConflictDecision, ConflictStatus, CoreEvent, ErrorItem, ErrorSource, ForgeError,
+    PendingFile, Role, SessionInfo, SessionState, TranscriptAppended, TranscriptItem,
+    UsageInfo,
+};
+use futures::StreamExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, oneshot};
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+/// Payload the UI sends back when the user resolves a conflict.
+#[derive(Debug, Clone)]
+pub struct ConflictDecisionPayload {
+    pub conflict_id: String,
+    pub decision: ConflictDecision,
+}
+
+pub struct RunnerDeps {
+    pub root: std::path::PathBuf,
+    pub gate: Arc<ContextGate>,
+    pub provider: Arc<dyn LlmProvider>,
+    pub tool_deps: ToolDeps,
+    pub store: Arc<Store>,
+    pub bus: broadcast::Sender<CoreEvent>,
+    pub budget: Arc<Mutex<Budget>>,
+    pub conflict_rx_factory: Arc<dyn Fn(String) -> oneshot::Receiver<ConflictDecisionPayload> + Send + Sync>,
+}
+
+pub struct SessionRunner {
+    session: Mutex<SessionInfo>,
+    deps: RunnerDeps,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl SessionRunner {
+    pub fn new(session: SessionInfo, deps: RunnerDeps) -> Self {
+        Self { session: Mutex::new(session), deps, cancelled: Arc::new(AtomicBool::new(false)) }
+    }
+
+    pub fn session_id(&self) -> String {
+        self.session.lock().map(|s| s.id.clone()).unwrap_or_default()
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    fn set_state(&self, state: SessionState, step: &str, progress: f64) {
+        let mut info = match self.session.lock() {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        info.state = state;
+        info.step_label = step.to_string();
+        info.progress = progress.clamp(0.0, 1.0);
+        let _ = self.deps.store.save_session(&info);
+        let _ = self.deps.bus.send(CoreEvent::SessionUpdated(info.clone()));
+    }
+
+    fn append_item(&self, item: TranscriptItem) {
+        let sid = self.session_id();
+        let _ = self.deps.store.append_transcript(&sid, &item);
+        let _ = self.deps.bus.send(CoreEvent::TranscriptAppended(TranscriptAppended {
+            session_id: sid,
+            item,
+        }));
+    }
+
+    fn emit_error(&self, message: String) {
+        let sid = self.session_id();
+        self.append_item(TranscriptItem::Error {
+            id: Uuid::new_v4().to_string(),
+            message: message.clone(),
+            ts: now_ms(),
+        });
+        let _ = self.deps.bus.send(CoreEvent::ErrorRaised(ErrorItem {
+            id: Uuid::new_v4().to_string(),
+            source: ErrorSource::Agent,
+            title: "Agent error".to_string(),
+            detail: message,
+            session_id: Some(sid),
+            process_id: None,
+            ts: now_ms(),
+        }));
+    }
+
+    pub fn spawn(self, user_text: String) -> JoinHandle<()> {
+        tokio::spawn(async move {
+            if let Err(e) = self.run(user_text).await {
+                let msg = e.message;
+                self.emit_error(msg);
+                self.set_state(SessionState::Error, "error", 0.0);
+            }
+        })
+    }
+
+    async fn run(&self, user_text: String) -> Result<(), ForgeError> {
+        let sid = self.session_id();
+        self.set_state(SessionState::Running, "starting", 0.0);
+
+        // 1. Append user message.
+        self.append_item(TranscriptItem::UserMessage {
+            id: Uuid::new_v4().to_string(),
+            text: user_text.clone(),
+            ts: now_ms(),
+        });
+
+        // 2. Context gate.
+        let (token, bundle) = match self.deps.gate.pass(&sid) {
+            Ok(v) => v,
+            Err(e) => {
+                self.emit_error(format!("context gate: {}", e.message));
+                self.set_state(SessionState::Error, "context", 0.0);
+                return Ok(());
+            }
+        };
+        let status = self.deps.gate.status()?;
+        let _ = self.deps.bus.send(CoreEvent::ContextStatusChanged(status));
+        self.append_item(TranscriptItem::ContextLoaded {
+            id: Uuid::new_v4().to_string(),
+            files: bundle.files.clone(),
+            tokens: bundle.tokens as u64,
+            ts: now_ms(),
+        });
+        if let Ok(mut a) = self.deps.tool_deps.audit.lock() {
+            let _ = a.append(
+                Some(&sid),
+                AuditKind::ContextLoaded,
+                serde_json::json!({"files": bundle.files, "tokens": bundle.tokens}),
+            );
+        }
+
+        // 3. Build toolset + message history.
+        let toolset = ToolSet::new(token, self.deps.tool_deps.clone(), sid.clone());
+        let specs = toolset.specs();
+        let role = self
+            .session
+            .lock()
+            .map(|s| s.role.clone())
+            .unwrap_or(Role::Custom);
+        let mut history: Vec<ChatMessage> = self.deps.store.load_history(&sid)?;
+        let sys = ChatMessage {
+            role: "system".into(),
+            content: system_prompt(role, &bundle),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        };
+        let user_msg = ChatMessage {
+            role: "user".into(),
+            content: user_text.clone(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        };
+        self.deps.store.append_history(&sid, &user_msg)?;
+
+        // 4. Loop.
+        let mut staged_this_run: Vec<String> = Vec::new();
+        let mut final_text = String::new();
+        let mut consecutive_text_only = 0;
+        for step in 0..40 {
+            if self.cancelled.load(Ordering::Relaxed) {
+                self.set_state(SessionState::Idle, "cancelled", 1.0);
+                return Ok(());
+            }
+            self.set_state(SessionState::Running, &format!("step {}", step + 1), (step as f64) / 40.0);
+
+            let mut msgs: Vec<ChatMessage> = Vec::with_capacity(history.len() + 2);
+            msgs.push(sys.clone());
+            msgs.extend(history.clone());
+            msgs.push(user_msg.clone());
+
+            let req = ChatRequest {
+                model: self.session.lock().map(|s| s.model.clone()).unwrap_or_default(),
+                messages: msgs,
+                tools: specs.clone(),
+                max_tokens: 8192,
+            };
+
+            let stream = self.deps.provider.stream(req).await?;
+            let agent_item_id = Uuid::new_v4().to_string();
+            let mut agent_text = String::new();
+            let mut tool_calls: Vec<crate::providers::ToolCallReq> = Vec::new();
+            let mut last_emit = Instant::now();
+            let mut pending_emit = String::new();
+            let mut usage: Option<UsageInfo> = None;
+            let mut stream = stream;
+
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk?;
+                match chunk {
+                    StreamChunk::Text(t) => {
+                        agent_text.push_str(&t);
+                        pending_emit.push_str(&t);
+                        if last_emit.elapsed() >= Duration::from_millis(50) {
+                            let _ = self.deps.bus.send(CoreEvent::StreamDelta(
+                                forge_protocol::StreamDelta {
+                                    session_id: sid.clone(),
+                                    item_id: agent_item_id.clone(),
+                                    text: std::mem::take(&mut pending_emit),
+                                },
+                            ));
+                            last_emit = Instant::now();
+                        }
+                    }
+                    StreamChunk::ToolCall(tc) => tool_calls.push(tc),
+                    StreamChunk::Usage { input, cache_hit, output } => {
+                        if let Ok(mut b) = self.deps.budget.lock() {
+                            let model = self
+                                .session
+                                .lock()
+                                .map(|s| s.model.clone())
+                                .unwrap_or_default();
+                            usage = Some(b.add(&model, input, cache_hit, output));
+                        }
+                    }
+                    StreamChunk::Done => break,
+                }
+            }
+            if !pending_emit.is_empty() {
+                let _ = self.deps.bus.send(CoreEvent::StreamDelta(forge_protocol::StreamDelta {
+                    session_id: sid.clone(),
+                    item_id: agent_item_id.clone(),
+                    text: pending_emit,
+                }));
+            }
+            if let Some(u) = usage {
+                let _ = self.deps.bus.send(CoreEvent::UsageUpdated(u));
+            }
+            if let Some(u) = usage {
+                if u.cost_usd > 0.0 {
+                    if let Ok(b) = self.deps.budget.lock() {
+                        if b.exceeded() {
+                            self.emit_error("session budget exceeded".to_string());
+                            self.set_state(SessionState::Error, "budget", 0.0);
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+
+            if agent_text.trim().is_empty() && tool_calls.is_empty() {
+                break;
+            }
+
+            // Append agent message.
+            self.append_item(TranscriptItem::AgentMessage {
+                id: agent_item_id.clone(),
+                text: agent_text.clone(),
+                ts: now_ms(),
+            });
+            final_text = agent_text.clone();
+
+            let assistant = ChatMessage {
+                role: "assistant".into(),
+                content: agent_text.clone(),
+                tool_calls: tool_calls.clone(),
+                tool_call_id: None,
+            };
+            self.deps.store.append_history(&sid, &assistant)?;
+            history.push(assistant);
+
+            if tool_calls.is_empty() {
+                consecutive_text_only += 1;
+                if consecutive_text_only >= 1 {
+                    break;
+                }
+                continue;
+            }
+            consecutive_text_only = 0;
+
+            // 5. Execute tool calls.
+            for tc in tool_calls {
+                let started = Instant::now();
+                let tool_item_id = Uuid::new_v4().to_string();
+                self.append_item(TranscriptItem::ToolCall {
+                    id: tool_item_id.clone(),
+                    name: tc.name.clone(),
+                    summary: summarize_args(&tc.args),
+                    status: forge_protocol::ToolCallStatus::Running,
+                    duration_ms: None,
+                    ts: now_ms(),
+                });
+
+                let outcome = toolset.call(&tc.name, tc.args.clone()).await;
+                let duration = started.elapsed().as_millis() as u64;
+                let (status, content) = match outcome {
+                    ToolOutcome::Ok(s) => {
+                        let pending = s.starts_with("staged for review:");
+                        if pending {
+                            if let Some(p) = extract_path(&s) {
+                                staged_this_run.push(p);
+                            }
+                        }
+                        (forge_protocol::ToolCallStatus::Ok, s)
+                    }
+                    ToolOutcome::Err(e) => (forge_protocol::ToolCallStatus::Error, format!("error: {e}")),
+                    ToolOutcome::NeedsUser(conflict) => {
+                        let c = self.handle_conflict(conflict, &sid).await?;
+                        (forge_protocol::ToolCallStatus::Ok, c)
+                    }
+                };
+
+                let _ = self.append_item(TranscriptItem::ToolCall {
+                    id: tool_item_id,
+                    name: tc.name.clone(),
+                    summary: summarize_args(&tc.args),
+                    status,
+                    duration_ms: Some(duration),
+                    ts: now_ms(),
+                });
+
+                let tool_msg = ChatMessage {
+                    role: "tool".into(),
+                    content,
+                    tool_calls: Vec::new(),
+                    tool_call_id: Some(tc.id.clone()),
+                };
+                self.deps.store.append_history(&sid, &tool_msg)?;
+                history.push(tool_msg);
+            }
+        }
+
+        // 6. Finalize.
+        let files = parse_summary_files(&final_text);
+        if let Ok(mut ov) = self.deps.tool_deps.overlay.lock() {
+            ov.mark_mentioned(&files);
+        }
+        let pending: Vec<PendingFile> = staged_this_run
+            .iter()
+            .filter_map(|p| {
+                self.deps
+                    .tool_deps
+                    .overlay
+                    .lock()
+                    .ok()
+                    .and_then(|ov| ov.list().into_iter().find(|pf| &pf.path == p))
+            })
+            .collect();
+        if !pending.is_empty() {
+            let _ = self.deps.bus.send(CoreEvent::PendingChanged(
+                self.deps
+                    .tool_deps
+                    .overlay
+                    .lock()
+                    .map(|ov| ov.list())
+                    .unwrap_or_default(),
+            ));
+            for p in pending {
+                self.append_item(TranscriptItem::ReviewRequest {
+                    id: Uuid::new_v4().to_string(),
+                    path: p.path,
+                    additions: p.additions,
+                    deletions: p.deletions,
+                    kind: p.kind,
+                    ts: now_ms(),
+                });
+            }
+        }
+
+        self.set_state(SessionState::Idle, "done", 1.0);
+        Ok(())
+    }
+
+    async fn handle_conflict(
+        &self,
+        mut conflict: Conflict,
+        sid: &str,
+    ) -> Result<String, ForgeError> {
+        // Store and emit.
+        if conflict.session_id.is_empty() {
+            conflict.session_id = sid.to_string();
+        }
+        let cid = conflict.id.clone();
+        let rx = (self.deps.conflict_rx_factory)(cid.clone());
+        let _ = self.deps.bus.send(CoreEvent::ConflictRaised(conflict.clone()));
+        self.append_item(TranscriptItem::ConflictRaised {
+            id: Uuid::new_v4().to_string(),
+            conflict_id: cid.clone(),
+            ts: now_ms(),
+        });
+        if let Ok(mut a) = self.deps.tool_deps.audit.lock() {
+            let _ = a.append(
+                Some(sid),
+                AuditKind::ConflictRaised,
+                serde_json::json!({"conflict_id": cid, "rule": conflict.rule}),
+            );
+        }
+        self.set_state(SessionState::WaitingForUser, "waiting", 0.5);
+
+        // Suspend until decision.
+        let payload = rx.await.map_err(|_| {
+            ForgeError::internal("conflict decision channel closed before decision".to_string())
+        })?;
+
+        // Record resolution in conflict status.
+        if let Ok(mut a) = self.deps.tool_deps.audit.lock() {
+            let _ = a.append(
+                Some(sid),
+                AuditKind::ConflictResolved,
+                serde_json::json!({
+                    "conflict_id": payload.conflict_id,
+                    "decision": format!("{:?}", payload.decision),
+                }),
+            );
+        }
+
+        self.set_state(SessionState::Running, "resuming", 0.6);
+        let content = match payload.decision {
+            ConflictDecision::Approve => "approved by user, continue".to_string(),
+            ConflictDecision::Keep => {
+                // Reject the staged file if the conflict came from write_file.
+                if let Some(p) = conflict.evidence.first() {
+                    if let Ok(mut ov) = self.deps.tool_deps.overlay.lock() {
+                        let _ = ov.reject(p);
+                    }
+                }
+                "user kept the architecture; re-plan within the rules".to_string()
+            }
+            ConflictDecision::Discuss => {
+                "user wants to discuss; wait for their next message".to_string()
+            }
+        };
+        Ok(content)
+    }
+}
+
+fn summarize_args(args: &serde_json::Value) -> String {
+    let path = args.get("path").and_then(|p| p.as_str()).unwrap_or("");
+    let cmd = args.get("command").and_then(|p| p.as_str()).unwrap_or("");
+    let pattern = args.get("pattern").and_then(|p| p.as_str()).unwrap_or("");
+    if !path.is_empty() {
+        path.to_string()
+    } else if !cmd.is_empty() {
+        cmd.to_string()
+    } else if !pattern.is_empty() {
+        pattern.to_string()
+    } else {
+        String::new()
+    }
+}
+
+fn extract_path(s: &str) -> Option<String> {
+    let after = s.strip_prefix("staged for review: ")?;
+    let end = after.find(" (+")?;
+    Some(after[..end].to_string())
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+// Silence unused import warning when ConflictStatus is only referenced in the store's docs.
+#[allow(dead_code)]
+fn _phantom(c: ConflictStatus) -> ConflictStatus {
+    c
+}
