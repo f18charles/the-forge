@@ -97,5 +97,5 @@ pub fn write_context_file(
 /// Rough token estimate: chars / 4, rounded up.
 pub fn estimate_tokens(s: &str) -> u32 {
     let n = s.chars().count() as u64;
-    ((n + 3) / 4) as u32
+    n.div_ceil(4) as u32
 }

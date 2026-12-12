@@ -41,6 +41,7 @@ pub struct FsChanged {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)]
 pub enum CoreEvent {
     Snapshot(Snapshot),
     SessionUpdated(SessionInfo),

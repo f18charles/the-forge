@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use forge_protocol::{
     AcceptFileArgs, ArchGraph, Conflict, ConflictDecision, ContextStatus, CreateSessionArgs,
-    DirEntry, FileContent, FileDiff, ForgeError, ForgeResult, ListDirArgs, OpenProjectArgs,
+    DirEntry, FileContent, FileDiff, ForgeError, ListDirArgs, OpenProjectArgs,
     PendingFile, ProcessInfo, ReadContextFileArgs, ReadFileArgs, ReorderContextFilesArgs,
     ResolveConflictArgs, SaveSettingsArgs, SendPromptArgs, SessionIdArgs, SessionInfo,
     SetApiKeyArgs, Settings, Snapshot, TermCloseArgs, TermInputArgs, TermOpenArgs, TermResizeArgs,
@@ -11,7 +11,7 @@ use tauri::State;
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot, ForgeError> {
-    state.core.snapshot().await
+    state.core.snapshot()
 }
 
 #[tauri::command(rename_all = "camelCase")]

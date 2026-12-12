@@ -28,7 +28,6 @@ struct ProjectState {
     store: Arc<Store>,
     audit: Arc<Mutex<AuditLog>>,
     runners: Mutex<HashMap<String, Arc<SessionRunner>>>,
-    conflict_waiters: Mutex<HashMap<String, oneshot::Sender<ConflictDecisionPayload>>>,
     _watcher: Option<WatcherHandle>,
 }
 
@@ -38,7 +37,7 @@ pub struct Core {
     state: Mutex<Option<ProjectState>>,
     settings: Mutex<Settings>,
     budget: Arc<Mutex<Budget>>,
-    conflict_waiters: Mutex<HashMap<String, oneshot::Sender<ConflictDecisionPayload>>>,
+    conflict_waiters: Arc<Mutex<HashMap<String, oneshot::Sender<ConflictDecisionPayload>>>>,
 }
 
 impl Core {
@@ -53,7 +52,7 @@ impl Core {
             state: Mutex::new(None),
             settings: Mutex::new(settings),
             budget,
-            conflict_waiters: Mutex::new(HashMap::new()),
+            conflict_waiters: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -85,19 +84,18 @@ impl Core {
             store,
             audit,
             runners: Mutex::new(HashMap::new()),
-            conflict_waiters: Mutex::new(HashMap::new()),
             _watcher: watcher,
         };
         let mut guard = self.state.lock().unwrap();
         *guard = Some(st);
         drop(guard);
 
-        let snap = self.snapshot().await?;
-        let _ = self.bus.emit(CoreEvent::Snapshot(snap.clone()));
+        let snap = self.snapshot()?;
+        self.bus.emit(CoreEvent::Snapshot(snap.clone()));
         Ok(snap)
     }
 
-    pub async fn snapshot(&self) -> ForgeResult<Snapshot> {
+    pub fn snapshot(&self) -> ForgeResult<Snapshot> {
         let guard = self.state.lock().unwrap();
         let Some(st) = guard.as_ref() else {
             return Ok(Snapshot {
@@ -200,7 +198,7 @@ impl Core {
             let st = guard.as_ref().unwrap();
             st.store.save_session(&info)?;
         }
-        let _ = self.bus.emit(CoreEvent::SessionUpdated(info.clone()));
+        self.bus.emit(CoreEvent::SessionUpdated(info.clone()));
         Ok(info)
     }
 
@@ -274,7 +272,7 @@ impl Core {
         self.require_state()?;
         let guard = self.state.lock().unwrap();
         let st = guard.as_ref().unwrap();
-        for (_, r) in st.runners.lock().unwrap().iter() {
+        for r in st.runners.lock().unwrap().values() {
             r.cancel();
         }
         self.term.shutdown();
@@ -285,7 +283,8 @@ impl Core {
         self.require_state()?;
         let guard = self.state.lock().unwrap();
         let st = guard.as_ref().unwrap();
-        st.overlay.lock().unwrap().diff(path)
+        let diff = st.overlay.lock().unwrap().diff(path);
+        diff
     }
 
     pub async fn update_pending_file(&self, path: &str, content: &str) -> ForgeResult<PendingFile> {
@@ -293,7 +292,7 @@ impl Core {
         let guard = self.state.lock().unwrap();
         let st = guard.as_ref().unwrap();
         let p = st.overlay.lock().unwrap().update_by_user(path, content.to_string())?;
-        let _ = self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
+        self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
         Ok(p)
     }
 
@@ -315,13 +314,13 @@ impl Core {
                     idx.update_file(path, &c);
                 }
             }
-            let _ = self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
-            let _ = self.bus.emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
+            self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
+            self.bus.emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
                 paths: vec![path.to_string()],
             }));
-            let _ = self.bus.emit(CoreEvent::GitUpdated(git_info(&st.project.root)));
+            self.bus.emit(CoreEvent::GitUpdated(git_info(&st.project.root)));
             let arch = st.index.lock().unwrap().to_arch_graph(&st.rules, &[]);
-            let _ = self.bus.emit(CoreEvent::ArchUpdated(arch));
+            self.bus.emit(CoreEvent::ArchUpdated(arch));
         }
         Ok(())
     }
@@ -338,8 +337,8 @@ impl Core {
                 serde_json::json!({"path": path}),
             );
         }
-        let _ = self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
-        let _ = self.bus.emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
+        self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
+        self.bus.emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
             paths: vec![path.to_string()],
         }));
         Ok(())
@@ -370,7 +369,7 @@ impl Core {
             status,
             created_at: now_ms(),
         };
-        let _ = self.bus.emit(CoreEvent::ConflictUpdated(c.clone()));
+        self.bus.emit(CoreEvent::ConflictUpdated(c.clone()));
         Ok(c)
     }
 
@@ -396,7 +395,7 @@ impl Core {
         let st = guard.as_ref().unwrap();
         let gate = ContextGate::new(st.project.root.clone());
         let status = gate.reorder(order)?;
-        let _ = self.bus.emit(CoreEvent::ContextStatusChanged(status.clone()));
+        self.bus.emit(CoreEvent::ContextStatusChanged(status.clone()));
         Ok(status)
     }
 
@@ -404,7 +403,8 @@ impl Core {
         self.require_state()?;
         let guard = self.state.lock().unwrap();
         let st = guard.as_ref().unwrap();
-        Ok(st.index.lock().unwrap().to_arch_graph(&st.rules, &[]))
+        let graph = st.index.lock().unwrap().to_arch_graph(&st.rules, &[]);
+        Ok(graph)
     }
 
     pub async fn term_open(&self, label: &str, command: &str) -> ForgeResult<forge_protocol::ProcessInfo> {

@@ -94,7 +94,7 @@ fn collect_rust_imports(node: tree_sitter::Node, src: &[u8], out: &mut Vec<Impor
     if kind == "mod_item" {
         // `mod x;` -> raw = "x"
         if let Ok(text) = node.utf8_text(src) {
-            if let Some(rest) = text.trim_start_matches("mod ").trim_end_matches(';').trim().split_whitespace().next() {
+            if let Some(rest) = text.trim_start_matches("mod ").trim_end_matches(';').split_whitespace().next() {
                 if !rest.is_empty() {
                     out.push(ImportRef {
                         raw: rest.to_string(),

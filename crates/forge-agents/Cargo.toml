@@ -19,7 +19,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 rusqlite = { version = "0.31", features = ["bundled"] }
 ignore = "0.4"
+globset = "0.4"
 regex = "1"
 uuid = { workspace = true }
 chrono = { workspace = true }
 tracing = { workspace = true }
+[dev-dependencies]
+tempfile = { workspace = true }

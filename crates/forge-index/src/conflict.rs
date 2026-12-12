@@ -26,7 +26,8 @@ pub fn check_staged(
         return Vec::new();
     }
     // Known paths: existing files + staged paths.
-    let mut known: HashSet<String> = staged.iter().map(|(p, _)| p.clone()).collect();
+    let mut known: HashSet<String> = index.known_paths().clone();
+    known.extend(staged.iter().map(|(p, _)| p.clone()));
     // Include known from index via imports_of — but there's no accessor; use a
     // best-effort approach: any resolved import goes through the index.
     let mut out = Vec::new();

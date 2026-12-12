@@ -94,7 +94,7 @@ impl SessionRunner {
         }));
     }
 
-    pub fn spawn(self, user_text: String) -> JoinHandle<()> {
+    pub fn spawn(self: Arc<Self>, user_text: String) -> JoinHandle<()> {
         tokio::spawn(async move {
             if let Err(e) = self.run(user_text).await {
                 let msg = e.message;
@@ -233,7 +233,7 @@ impl SessionRunner {
                     text: pending_emit,
                 }));
             }
-            if let Some(u) = usage {
+            if let Some(u) = usage.clone() {
                 let _ = self.deps.bus.send(CoreEvent::UsageUpdated(u));
             }
             if let Some(u) = usage {
@@ -310,7 +310,7 @@ impl SessionRunner {
                     }
                 };
 
-                let _ = self.append_item(TranscriptItem::ToolCall {
+                self.append_item(TranscriptItem::ToolCall {
                     id: tool_item_id,
                     name: tc.name.clone(),
                     summary: summarize_args(&tc.args),

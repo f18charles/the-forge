@@ -1,114 +1,165 @@
-use forge_context::{ContextGate, ContextManifest};
-use forge_protocol::GateMode;
-use std::fs;
-use tempfile::TempDir;
+use crate::loader::{estimate_tokens, load_all};
+use crate::manifest::{load_manifest, save_manifest};
+use forge_protocol::{ContextFileState, ContextStatus, ForgeError, ForgeResult, GateMode};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-fn write_ctx(root: &std::path::Path, name: &str, body: &str) {
-    let dir = root.join(".forge").join("context");
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join(name), body).unwrap();
+/// Proof that every enabled context file was loaded, in the configured order,
+/// before an agent may touch code (trust rule 1).
+///
+/// The fields are private and the only constructor is `pub(crate)`, so code
+/// outside `forge-context` cannot mint a token. This is a compile-time
+/// guarantee, not a convention.
+///
+/// ```compile_fail
+/// // A token cannot be forged outside the crate.
+/// use forge_context::ContextToken;
+/// let _forged = ContextToken { session_id: String::new(), issued_at: 0 };
+/// ```
+#[derive(Debug, Clone)]
+pub struct ContextToken {
+    session_id: String,
+    issued_at: i64,
 }
 
-fn write_manifest(root: &std::path::Path, mode: GateMode) {
-    let m = ContextManifest {
-        mode,
-        files: vec![
-            forge_context::ContextSpec { name: "AGENTS.md".into(), path: "context/AGENTS.md".into(), enabled: true },
-            forge_context::ContextSpec { name: "skills.md".into(), path: "context/skills.md".into(), enabled: true },
-            forge_context::ContextSpec { name: "ARCHITECTURE.md".into(), path: "context/ARCHITECTURE.md".into(), enabled: true },
-            forge_context::ContextSpec { name: "conventions.md".into(), path: "context/conventions.md".into(), enabled: true },
-        ],
-    };
-    let dir = root.join(".forge");
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("context.toml"), toml::to_string_pretty(&m).unwrap()).unwrap();
+impl ContextToken {
+    pub(crate) fn issue(session_id: &str) -> Self {
+        let issued_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        Self { session_id: session_id.to_string(), issued_at }
+    }
+
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    pub fn issued_at(&self) -> i64 {
+        self.issued_at
+    }
 }
 
-#[test]
-fn hard_mode_missing_file_fails() {
-    let d = TempDir::new().unwrap();
-    write_manifest(d.path(), GateMode::Hard);
-    write_ctx(d.path(), "AGENTS.md", "a");
-    write_ctx(d.path(), "skills.md", "b");
-    // missing ARCHITECTURE.md and conventions.md
-    let gate = ContextGate::new(d.path().to_path_buf());
-    let err = gate.pass("s1").unwrap_err();
-    assert!(matches!(err.code, forge_protocol::ErrorCode::ContextNotLoaded));
+#[derive(Debug, Clone, Default)]
+pub struct ContextBundle {
+    pub text: String,
+    pub files: Vec<String>,
+    pub tokens: u32,
+    pub warnings: Vec<String>,
 }
 
-#[test]
-fn warn_mode_succeeds_with_warnings() {
-    let d = TempDir::new().unwrap();
-    write_manifest(d.path(), GateMode::Warn);
-    write_ctx(d.path(), "AGENTS.md", "a");
-    let gate = ContextGate::new(d.path().to_path_buf());
-    let (_tok, b) = gate.pass("s1").unwrap();
-    assert!(!b.warnings.is_empty());
+pub struct ContextGate {
+    root: PathBuf,
 }
 
-#[test]
-fn order_is_respected() {
-    let d = TempDir::new().unwrap();
-    write_manifest(d.path(), GateMode::Hard);
-    write_ctx(d.path(), "AGENTS.md", "AAA");
-    write_ctx(d.path(), "skills.md", "SSS");
-    write_ctx(d.path(), "ARCHITECTURE.md", "RRR");
-    write_ctx(d.path(), "conventions.md", "CCC");
-    let gate = ContextGate::new(d.path().to_path_buf());
-    let (_t, b) = gate.pass("s1").unwrap();
-    let agents_pos = b.text.find("=== AGENTS.md ===").unwrap();
-    let skills_pos = b.text.find("=== skills.md ===").unwrap();
-    let arch_pos = b.text.find("=== ARCHITECTURE.md ===").unwrap();
-    assert!(agents_pos < skills_pos && skills_pos < arch_pos);
-}
+impl ContextGate {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
 
-#[test]
-fn reorder_changes_order() {
-    let d = TempDir::new().unwrap();
-    write_manifest(d.path(), GateMode::Hard);
-    write_ctx(d.path(), "AGENTS.md", "AAA");
-    write_ctx(d.path(), "skills.md", "SSS");
-    write_ctx(d.path(), "ARCHITECTURE.md", "RRR");
-    write_ctx(d.path(), "conventions.md", "CCC");
-    let gate = ContextGate::new(d.path().to_path_buf());
-    let new_order = vec![
-        "conventions.md".to_string(),
-        "skills.md".to_string(),
-        "AGENTS.md".to_string(),
-        "ARCHITECTURE.md".to_string(),
-    ];
-    let status = gate.reorder(&new_order).unwrap();
-    assert_eq!(status.files[0].name, "conventions.md");
-    let (_t, b) = gate.pass("s1").unwrap();
-    assert!(b.text.find("=== conventions.md ===").unwrap() < b.text.find("=== skills.md ===").unwrap());
-}
+    /// Reload manifest and enabled files. In hard mode a missing file fails the
+    /// gate; in warn mode the token is issued and the gap is reported.
+    pub fn pass(&self, session_id: &str) -> ForgeResult<(ContextToken, ContextBundle)> {
+        let manifest = load_manifest(&self.root)?;
+        let result = load_all(&self.root, &manifest)?;
+        let mut warnings = Vec::new();
 
-#[test]
-fn disabled_files_skipped() {
-    let d = TempDir::new().unwrap();
-    let mut m = ContextManifest::default();
-    m.files[1].enabled = false;
-    let dir = d.path().join(".forge");
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("context.toml"), toml::to_string_pretty(&m).unwrap()).unwrap();
-    write_ctx(d.path(), "AGENTS.md", "a");
-    write_ctx(d.path(), "ARCHITECTURE.md", "r");
-    write_ctx(d.path(), "conventions.md", "c");
-    let gate = ContextGate::new(d.path().to_path_buf());
-    let (_t, b) = gate.pass("s1").unwrap();
-    assert!(!b.files.contains(&"skills.md".to_string()));
-}
+        if !result.missing.is_empty() {
+            match manifest.mode {
+                GateMode::Hard => {
+                    return Err(ForgeError::context_not_loaded(format!(
+                        "missing context files: {}",
+                        result.missing.join(", ")
+                    )));
+                }
+                GateMode::Warn => {
+                    warnings.push(format!(
+                        "missing context files (warn mode): {}",
+                        result.missing.join(", ")
+                    ));
+                }
+            }
+        }
 
-#[test]
-fn token_carries_session_id() {
-    let d = TempDir::new().unwrap();
-    write_manifest(d.path(), GateMode::Hard);
-    write_ctx(d.path(), "AGENTS.md", "a");
-    write_ctx(d.path(), "skills.md", "b");
-    write_ctx(d.path(), "ARCHITECTURE.md", "c");
-    write_ctx(d.path(), "conventions.md", "d");
-    let gate = ContextGate::new(d.path().to_path_buf());
-    let (tok, _b) = gate.pass("s-abc").unwrap();
-    assert_eq!(tok.session_id(), "s-abc");
-    assert!(tok.issued_at() > 0);
+        let mut text = String::new();
+        let mut files = Vec::with_capacity(result.loaded.len());
+        for f in &result.loaded {
+            text.push_str(&format!("=== {} ===\n{}\n", f.name, f.content));
+            files.push(f.name.clone());
+        }
+        let tokens = estimate_tokens(&text);
+
+        tracing::debug!(
+            session_id,
+            files = files.len(),
+            tokens,
+            "context gate passed"
+        );
+
+        let bundle = ContextBundle { text, files, tokens, warnings };
+        Ok((ContextToken::issue(session_id), bundle))
+    }
+
+    /// Current status of the context files, reflecting what is on disk now.
+    pub fn status(&self) -> ForgeResult<ContextStatus> {
+        let manifest = load_manifest(&self.root)?;
+        let result = load_all(&self.root, &manifest)?;
+        let loaded_names: Vec<&str> = result.loaded.iter().map(|f| f.name.as_str()).collect();
+
+        let files: Vec<ContextFileState> = manifest
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, spec)| ContextFileState {
+                name: spec.name.clone(),
+                path: spec.path.clone(),
+                order: i as u32,
+                enabled: spec.enabled,
+                loaded: loaded_names.contains(&spec.name.as_str()),
+            })
+            .collect();
+
+        let all_loaded = files.iter().filter(|f| f.enabled).all(|f| f.loaded);
+        let mut text = String::new();
+        for f in &result.loaded {
+            text.push_str(&f.content);
+        }
+
+        Ok(ContextStatus {
+            files,
+            all_loaded,
+            tokens: estimate_tokens(&text) as u64,
+            mode: manifest.mode,
+        })
+    }
+
+    /// Rewrite the manifest order. Unknown names are rejected.
+    pub fn reorder(&self, order: &[String]) -> ForgeResult<ContextStatus> {
+        let mut manifest = load_manifest(&self.root)?;
+        for name in order {
+            if !manifest.files.iter().any(|s| &s.name == name) {
+                return Err(ForgeError::not_found(format!(
+                    "unknown context file: {name}"
+                )));
+            }
+        }
+
+        let mut reordered = Vec::with_capacity(manifest.files.len());
+        for name in order {
+            if let Some(spec) = manifest.files.iter().find(|s| &s.name == name) {
+                if !reordered.iter().any(|s: &crate::manifest::ContextSpec| &s.name == name) {
+                    reordered.push(spec.clone());
+                }
+            }
+        }
+        for spec in &manifest.files {
+            if !reordered.iter().any(|s| s.name == spec.name) {
+                reordered.push(spec.clone());
+            }
+        }
+
+        manifest.files = reordered;
+        save_manifest(&self.root, &manifest)?;
+        self.status()
+    }
 }

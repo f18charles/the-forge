@@ -21,6 +21,12 @@ pub struct OutputAnalyzer {
     listening_re: Regex,
 }
 
+impl Default for OutputAnalyzer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl OutputAnalyzer {
     pub fn new() -> Self {
         // NOTE: single compiled regex set; called once per process.
@@ -50,8 +56,7 @@ impl OutputAnalyzer {
         self.buf.push_str(chunk);
         let mut out = AnalyzerOutput::default();
         // Process complete lines.
-        loop {
-            let Some(idx) = self.buf.find('\n') else { break };
+        while let Some(idx) = self.buf.find('\n') {
             let line = self.buf[..idx].to_string();
             self.buf.drain(..=idx);
             if self.error_re.is_match(&line) {

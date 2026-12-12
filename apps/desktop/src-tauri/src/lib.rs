@@ -4,7 +4,6 @@ mod state;
 
 use forge_core::Core;
 use state::AppState;
-use std::sync::Arc;
 use tauri::Manager;
 
 pub fn run() {

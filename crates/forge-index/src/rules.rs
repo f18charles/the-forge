@@ -76,7 +76,7 @@ impl Rules {
         let Some(fl) = self.layer_of(from) else {
             return String::new();
         };
-        let Some(tl) = self.layer_of(to) else {
+        let Some(_tl) = self.layer_of(to) else {
             return String::new();
         };
         format!("{} may only import: {}", fl.name, fl.may_import.join(", "))

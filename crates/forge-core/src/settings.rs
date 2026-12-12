@@ -17,13 +17,15 @@ pub fn load_settings() -> Settings {
             return v;
         }
     }
-    let mut s = Settings::default();
-    s.api_key_set = get_api_key().is_some();
-    s
+    Settings { api_key_set: get_api_key().is_some(), ..Settings::default() }
 }
 
 pub fn save_settings(s: &Settings) -> ForgeResult<()> {
-    let p = config_path();
+    save_settings_to(&config_path(), s)
+}
+
+/// Write settings without ever persisting the API key (trust rule 8).
+pub fn save_settings_to(p: &std::path::Path, s: &Settings) -> ForgeResult<()> {
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| ForgeError::io(format!("mkdir {}: {e}", parent.display())))?;
@@ -31,7 +33,7 @@ pub fn save_settings(s: &Settings) -> ForgeResult<()> {
     let mut clone = s.clone();
     clone.api_key_set = false;
     let json = serde_json::to_string_pretty(&clone)?;
-    std::fs::write(&p, json)
+    std::fs::write(p, json)
         .map_err(|e| ForgeError::io(format!("write {}: {e}", p.display())))?;
     Ok(())
 }

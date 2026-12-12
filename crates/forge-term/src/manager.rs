@@ -40,7 +40,7 @@ impl TermManager {
             .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
             .map_err(|e| ForgeError::io(format!("openpty: {e}")))?;
         let cmd = build_command(command);
-        let mut child = pair
+        let child = pair
             .slave
             .spawn_command(cmd)
             .map_err(|e| ForgeError::io(format!("spawn: {e}")))?;
@@ -80,7 +80,6 @@ impl TermManager {
         let procs = self.procs.clone();
         let id_for_thread = id.clone();
         let stop_for_thread = stop.clone();
-        let error_count_for_thread = error_count.clone();
         std::thread::spawn(move || {
             let mut analyzer = OutputAnalyzer::new();
             let mut last_error: Option<String> = None;
@@ -103,8 +102,12 @@ impl TermManager {
                                 continue;
                             }
                             last_error = Some(line.clone());
-                            let mut ec = error_count_for_thread.lock().unwrap();
-                            *ec += 1;
+                            if let Some(h) = procs.lock().unwrap().get_mut(&id_for_thread) {
+                                let mut ec = h.error_count.lock().unwrap();
+                                *ec += 1;
+                                h.info.error_count = *ec;
+                                let _ = tx.send(CoreEvent::ProcessUpdated(h.info.clone()));
+                            }
                             let _ = tx.send(CoreEvent::ErrorRaised(ErrorItem {
                                 id: Uuid::new_v4().to_string(),
                                 source: ErrorSource::Terminal,
@@ -224,7 +227,7 @@ impl TermManager {
 
     pub fn shutdown(&self) {
         let mut h = self.procs.lock().unwrap();
-        for (_, p) in h.iter() {
+        for p in h.values() {
             p.stop.store(true, Ordering::Relaxed);
             let _ = p.child.lock().unwrap().kill();
         }

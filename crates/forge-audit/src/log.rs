@@ -91,10 +91,8 @@ impl AuditLog {
                 &entry.kind,
                 &entry.detail,
             )?;
-            if entry.prev_hash != prev_hash || entry.hash != expected {
-                if first_bad.is_none() {
-                    first_bad = Some(entry.seq);
-                }
+            if (entry.prev_hash != prev_hash || entry.hash != expected) && first_bad.is_none() {
+                first_bad = Some(entry.seq);
             }
             prev_hash = entry.hash.clone();
             entries += 1;
