@@ -7,8 +7,12 @@ import TerminalDrawer from "@/components/layout/TerminalDrawer";
 import StatusBar from "@/components/layout/StatusBar";
 import { initBridge } from "@/store/subscribe";
 import { ensureMonaco } from "@/lib/monaco";
+import { useAppStore } from "@/store/useAppStore";
 
 export default function App() {
+  const setMainTab = useAppStore((s) => s.setMainTab);
+  const toggleTerminal = useAppStore((s) => s.toggleTerminal);
+
   useEffect(() => {
     let cleanup: (() => void) | undefined;
     void ensureMonaco();
@@ -25,15 +29,42 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      if (e.key === "1") {
+        e.preventDefault();
+        setMainTab("agents");
+      } else if (e.key === "2") {
+        e.preventDefault();
+        setMainTab("files");
+      } else if (e.key === "3") {
+        e.preventDefault();
+        setMainTab("arch");
+      } else if (e.key === "`") {
+        e.preventDefault();
+        toggleTerminal();
+      } else if (e.key === ",") {
+        e.preventDefault();
+        setMainTab("settings");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setMainTab, toggleTerminal]);
+
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-w-[1000px] overflow-hidden">
       <TopBar />
       <div className="flex flex-1 min-h-0">
         <LeftSidebar />
-        <MainTabs />
+        <div className="flex flex-col flex-1 min-w-0">
+          <MainTabs />
+          <TerminalDrawer />
+        </div>
         <RightSidebar />
       </div>
-      <TerminalDrawer />
       <StatusBar />
     </div>
   );
