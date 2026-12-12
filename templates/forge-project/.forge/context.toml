@@ -1,0 +1,22 @@
+# Forge context manifest. Files are read by agents in this order before any code is touched.
+mode = "hard"
+
+[[file]]
+name = "AGENTS.md"
+path = "context/AGENTS.md"
+enabled = true
+
+[[file]]
+name = "skills.md"
+path = "context/skills.md"
+enabled = true
+
+[[file]]
+name = "ARCHITECTURE.md"
+path = "context/ARCHITECTURE.md"
+enabled = true
+
+[[file]]
+name = "conventions.md"
+path = "context/conventions.md"
+enabled = true

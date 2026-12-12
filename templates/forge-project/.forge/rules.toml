@@ -1,0 +1,23 @@
+# Forge architecture rules. The index mechanically checks these; violations
+# pause the agent and ask the user.
+#
+# Each [[layer]] has:
+#   name        — label shown in the Architecture tab
+#   paths       — globs (relative to project root) belonging to this layer
+#   may_import  — other layer names this layer may import directly
+# Same-layer imports are always allowed. Files outside any layer are ignored.
+
+[[layer]]
+name = "api"
+paths = ["src/api/**"]
+may_import = ["handlers"]
+
+[[layer]]
+name = "handlers"
+paths = ["src/handlers/**"]
+may_import = ["db"]
+
+[[layer]]
+name = "db"
+paths = ["src/db/**"]
+may_import = []
