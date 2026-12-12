@@ -305,7 +305,11 @@ impl SessionRunner {
                     }
                     ToolOutcome::Err(e) => (forge_protocol::ToolCallStatus::Error, format!("error: {e}")),
                     ToolOutcome::NeedsUser(conflict) => {
-                        let c = self.handle_conflict(conflict, &sid).await?;
+                        let Some(c) = self.handle_conflict(conflict, &sid).await? else {
+                            // "discuss" keeps the run suspended; the next user
+                            // message starts a fresh run.
+                            return Ok(());
+                        };
                         (forge_protocol::ToolCallStatus::Ok, c)
                     }
                 };
@@ -375,7 +379,7 @@ impl SessionRunner {
         &self,
         mut conflict: Conflict,
         sid: &str,
-    ) -> Result<String, ForgeError> {
+    ) -> Result<Option<String>, ForgeError> {
         // Store and emit.
         if conflict.session_id.is_empty() {
             conflict.session_id = sid.to_string();
@@ -414,7 +418,6 @@ impl SessionRunner {
             );
         }
 
-        self.set_state(SessionState::Running, "resuming", 0.6);
         let content = match payload.decision {
             ConflictDecision::Approve => "approved by user, continue".to_string(),
             ConflictDecision::Keep => {
@@ -427,10 +430,13 @@ impl SessionRunner {
                 "user kept the architecture; re-plan within the rules".to_string()
             }
             ConflictDecision::Discuss => {
-                "user wants to discuss; wait for their next message".to_string()
+                // Rule 5: "discuss" keeps the loop suspended and shows a chat prompt.
+                self.set_state(SessionState::WaitingForUser, "discussing", 0.5);
+                return Ok(None);
             }
         };
-        Ok(content)
+        self.set_state(SessionState::Running, "resuming", 0.6);
+        Ok(Some(content))
     }
 }
 

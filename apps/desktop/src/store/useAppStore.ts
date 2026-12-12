@@ -24,7 +24,7 @@ import type { ForgeError } from "@/types/protocol";
 type MainTab = "agents" | "files" | "arch" | "settings";
 type FileView = "edit" | "changes";
 
-interface AppState {
+export interface AppState {
   // Server mirror.
   projectRoot: string | null;
   projectName: string;
@@ -68,6 +68,7 @@ interface AppState {
   setDraft: (path: string, text: string) => void;
   setFileView: (v: FileView) => void;
   toggleTerminal: (open?: boolean) => void;
+  setActiveTerminal: (id: string | null) => void;
   setStatus: (msg: string) => void;
   setCursor: (line: number, col: number) => void;
   setSelectedContextFile: (name: string) => void;
@@ -80,6 +81,7 @@ interface AppState {
   rejectFile: (path: string) => Promise<void>;
   resolveConflict: (id: string, decision: ConflictDecision) => Promise<void>;
   stopAll: () => Promise<void>;
+  stopSession: (id: string) => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
   openProject: (path: string) => Promise<void>;
   openProjectViaDialog: () => Promise<void>;
@@ -309,6 +311,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const next = open ?? !get().terminalOpen;
     set({ terminalOpen: next });
   },
+  setActiveTerminal(id) {
+    set({ activeTerminalId: id });
+  },
   setStatus(msg) {
     set({ statusMessage: msg });
   },
@@ -390,6 +395,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   async stopAll() {
     try {
       await getBridge().stopAll();
+    } catch (e) {
+      set({ statusMessage: (e as ForgeError).message });
+    }
+  },
+  async stopSession(id) {
+    try {
+      await getBridge().stopSession(id);
     } catch (e) {
       set({ statusMessage: (e as ForgeError).message });
     }
