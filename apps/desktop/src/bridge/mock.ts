@@ -1,0 +1,275 @@
+import type {
+  ArchGraph,
+  Conflict,
+  ConflictDecision,
+  ContextStatus,
+  DirEntry,
+  FileContent,
+  FileDiff,
+  ForgeError,
+  PendingFile,
+  ProcessInfo,
+  Role,
+  SessionInfo,
+  Settings,
+  Snapshot,
+} from "@/types/protocol";
+import { EVENT } from "@/types/protocol";
+import type { Bridge } from "./index";
+import {
+  conflictArch,
+  contextStatus,
+  fileContents,
+  initialSnapshot,
+  mockDiffFor,
+  settings as seedSettings,
+} from "./mockData";
+
+type Listener = (payload: any) => void;
+
+function hash(s: string): string {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(16);
+}
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v));
+}
+
+export function createMockBridge(): Bridge {
+  const listeners = new Map<string, Set<Listener>>();
+  let snap: Snapshot = initialSnapshot();
+  const streaming = new Map<string, string>();
+
+  function emit(event: string, payload: any) {
+    const set = listeners.get(event);
+    if (set) for (const l of set) l(payload);
+  }
+
+  async function delay(ms = 30) {
+    await new Promise((r) => setTimeout(r, ms));
+  }
+
+  return {
+    async getSnapshot() {
+      await delay();
+      return clone(snap);
+    },
+    async pickProjectFolder() {
+      return snap.projectRoot;
+    },
+    async openProject(path: string) {
+      await delay();
+      snap.projectRoot = path;
+      snap.projectName = path.split("/").pop() || "project";
+      return clone(snap);
+    },
+    async listDir(path: string) {
+      await delay(10);
+      const all = Object.keys(fileContents);
+      const prefix = path ? `${path}/` : "";
+      const seen = new Set<string>();
+      const out: DirEntry[] = [];
+      for (const p of all) {
+        if (!p.startsWith(prefix)) continue;
+        const rest = p.slice(prefix.length);
+        const [head] = rest.split("/");
+        if (seen.has(head)) continue;
+        seen.add(head);
+        const isDir = rest.includes("/");
+        out.push({
+          name: head,
+          path: `${prefix}${head}`,
+          isDir,
+        });
+      }
+      // Merge pending new files at the top level of this directory.
+      for (const pf of snap.pending) {
+        if (pf.kind !== "new") continue;
+        const parent = pf.path.includes("/") ? pf.path.slice(0, pf.path.lastIndexOf("/")) : "";
+        if (parent === path && !out.some((e) => e.path === pf.path)) {
+          out.push({ name: pf.path.split("/").pop()!, path: pf.path, isDir: false });
+        }
+      }
+      out.sort((a, b) =>
+        a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1,
+      );
+      return out;
+    },
+    async readFile(path: string) {
+      await delay(10);
+      const content = fileContents[path] ?? "";
+      return {
+        path,
+        content,
+        hash: hash(content),
+        language: path.endsWith(".ts") ? "typescript" : "plaintext",
+      } as FileContent;
+    },
+    async createSession(role: Role, name: string) {
+      const info: SessionInfo = {
+        id: `s-${Date.now()}`,
+        name,
+        role,
+        state: "idle",
+        model: seedSettings.models.builder,
+        progress: 0,
+        stepLabel: "",
+        startedAt: Date.now(),
+      };
+      snap.sessions = [...snap.sessions, info];
+      snap.transcripts[info.id] = [];
+      emit(EVENT.sessionUpdated, info);
+      return info;
+    },
+    async sendPrompt(sessionId: string, text: string) {
+      const item = { type: "userMessage" as const, id: `u-${Date.now()}`, text, ts: Date.now() };
+      snap.transcripts[sessionId] = [...(snap.transcripts[sessionId] ?? []), item];
+      emit(EVENT.transcriptAppended, { sessionId, item });
+      // Simulated reply.
+      const agentId = `a-${Date.now()}`;
+      const full = "Understood. I'll plan this and stage files for your review.";
+      streaming.set(agentId, "");
+      const chunks = full.match(/.{1,4}/g) ?? [];
+      for (const chunk of chunks) {
+        await delay(50);
+        const cur = (streaming.get(agentId) ?? "") + chunk;
+        streaming.set(agentId, cur);
+        emit(EVENT.streamDelta, { sessionId, itemId: agentId, text: chunk });
+      }
+      const final = { type: "agentMessage" as const, id: agentId, text: full, ts: Date.now() };
+      snap.transcripts[sessionId] = [...(snap.transcripts[sessionId] ?? []), final];
+      emit(EVENT.transcriptAppended, { sessionId, item: final });
+      streaming.delete(agentId);
+    },
+    async stopSession(sessionId: string) {
+      const s = snap.sessions.find((x) => x.id === sessionId);
+      if (s) {
+        s.state = "idle";
+        emit(EVENT.sessionUpdated, s);
+      }
+    },
+    async stopAll() {
+      for (const s of snap.sessions) {
+        s.state = "idle";
+        emit(EVENT.sessionUpdated, s);
+      }
+    },
+    async getFileDiff(path: string) {
+      await delay(10);
+      return mockDiffFor(path);
+    },
+    async updatePendingFile(path: string, content: string) {
+      const pf = snap.pending.find((p) => p.path === path);
+      if (!pf) {
+        const err: ForgeError = { code: "notFound", message: `no staged file: ${path}` };
+        throw err;
+      }
+      fileContents[path] = content;
+      pf.proposedHash = hash(content);
+      pf.status = "pending";
+      emit(EVENT.pendingChanged, clone(snap.pending));
+      return clone(pf);
+    },
+    async acceptFile(path: string, contentHash: string) {
+      await delay(20);
+      const pf = snap.pending.find((p) => p.path === path);
+      if (!pf) {
+        const err: ForgeError = { code: "notFound", message: `no pending file: ${path}` };
+        throw err;
+      }
+      if (pf.proposedHash !== contentHash) {
+        pf.status = "stale";
+        emit(EVENT.pendingChanged, clone(snap.pending));
+        const err: ForgeError = {
+          code: "hashMismatch",
+          message: "content changed since review",
+        };
+        throw err;
+      }
+      snap.pending = snap.pending.filter((p) => p.path !== path);
+      emit(EVENT.pendingChanged, clone(snap.pending));
+    },
+    async rejectFile(path: string) {
+      await delay(10);
+      snap.pending = snap.pending.filter((p) => p.path !== path);
+      emit(EVENT.pendingChanged, clone(snap.pending));
+    },
+    async resolveConflict(conflictId: string, decision: ConflictDecision) {
+      await delay(10);
+      const c = snap.conflicts.find((x) => x.id === conflictId) ?? { ...conflictArch };
+      c.status =
+        decision === "approve" ? "approved" : decision === "keep" ? "kept" : "discussing";
+      if (!snap.conflicts.find((x) => x.id === conflictId)) snap.conflicts.push(c);
+      emit(EVENT.conflictUpdated, c);
+      return c as Conflict;
+    },
+    async readContextFile(name: string) {
+      return fileContents[name] ?? "";
+    },
+    async writeContextFile(name: string, content: string) {
+      fileContents[name] = content;
+    },
+    async reorderContextFiles(order: string[]) {
+      const idx = (n: string) => order.indexOf(n);
+      snap.context = {
+        ...snap.context,
+        files: [...snap.context.files]
+          .sort((a, b) => idx(a.name) - idx(b.name))
+          .map((f, i) => ({ ...f, order: i })),
+      } as ContextStatus;
+      emit(EVENT.contextStatusChanged, clone(snap.context));
+      return snap.context;
+    },
+    async getArchGraph() {
+      return clone(snap.arch);
+    },
+    async termOpen(label: string, command: string) {
+      const p: ProcessInfo = {
+        id: `p-${Date.now()}`,
+        label,
+        command,
+        state: "running",
+        port: null,
+        errorCount: 0,
+        startedAt: Date.now(),
+      };
+      snap.processes = [...snap.processes, p];
+      emit(EVENT.processUpdated, p);
+      setTimeout(() => emit(EVENT.terminalOutput, { processId: p.id, data: "mock> " }), 50);
+      return p;
+    },
+    async termInput(processId: string, data: string) {
+      emit(EVENT.terminalOutput, { processId, data });
+    },
+    async termResize() {},
+    async termClose(processId: string) {
+      snap.processes = snap.processes.filter((p) => p.id !== processId);
+    },
+    async getSettings() {
+      return clone(snap.settings);
+    },
+    async saveSettings(s: Settings) {
+      snap.settings = { ...s, apiKeySet: snap.settings.apiKeySet };
+      return clone(snap.settings);
+    },
+    async setApiKey() {
+      snap.settings = { ...snap.settings, apiKeySet: true };
+    },
+    async on(event: string, handler: (payload: any) => void) {
+      let set = listeners.get(event);
+      if (!set) {
+        set = new Set();
+        listeners.set(event, set);
+      }
+      set.add(handler);
+      return () => set!.delete(handler);
+    },
+  };
+}
+
+// Keep ArchGraph imported for callers that narrow on it.
+export type _Arch = ArchGraph;
+export type _FileDiff = FileDiff;
+export type _PendingFile = PendingFile;
