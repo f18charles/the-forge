@@ -104,7 +104,10 @@ impl SessionRunner {
     pub fn spawn(self: Arc<Self>, user_text: String) -> JoinHandle<()> {
         tokio::spawn(async move {
             if let Err(e) = self.run(user_text).await {
-                let msg = e.message;
+                let msg = match crate::providers::diagnostics::classify_message(&e.message) {
+                    Some(provider) => format!("{} — {}", provider.message, provider.hint),
+                    None => e.message,
+                };
                 self.emit_error(msg);
                 self.set_state(SessionState::Error, "error", 0.0);
             }

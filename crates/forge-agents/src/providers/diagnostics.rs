@@ -61,6 +61,29 @@ fn excerpt(body: &str) -> String {
     body.chars().take(200).collect()
 }
 
+/// Recover a classified provider error from a `ForgeError` message produced by
+/// a provider request ("HTTP <status>: <body>" or "request failed: ...").
+pub fn classify_message(message: &str) -> Option<ProviderError> {
+    if let Some(rest) = message.strip_prefix("HTTP ") {
+        let (status, body) = rest.split_once(':')?;
+        let status: u16 = status.trim().parse().ok()?;
+        return Some(classify(status, body.trim_start()));
+    }
+    if message.starts_with("request failed") || message.starts_with("stream:") {
+        let kind = if message.to_lowercase().contains("timed out") {
+            ProviderErrorKind::Timeout
+        } else {
+            ProviderErrorKind::Network
+        };
+        return Some(ProviderError {
+            kind,
+            message: message.to_string(),
+            hint: hint_for(kind).to_string(),
+        });
+    }
+    None
+}
+
 fn base(cfg: &ProviderConfig) -> String {
     cfg.base_url.trim_end_matches('/').to_string()
 }
@@ -221,6 +244,20 @@ mod tests {
         for status in [400, 401, 404, 429, 500] {
             assert!(!classify(status, "{}").hint.is_empty());
         }
+    }
+
+    #[test]
+    fn provider_messages_are_classified() {
+        let e = classify_message("HTTP 401: invalid api key").expect("classified");
+        assert_eq!(e.kind, ProviderErrorKind::Auth);
+        assert!(e.hint.contains("API key"));
+        let e = classify_message("HTTP 404: model not found").expect("classified");
+        assert_eq!(e.kind, ProviderErrorKind::ModelNotFound);
+        assert!(classify_message("context gate: not loaded").is_none());
+        assert_eq!(
+            classify_message("request failed: dns error").unwrap().kind,
+            ProviderErrorKind::Network
+        );
     }
 
     #[test]
