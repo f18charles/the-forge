@@ -6,9 +6,14 @@ import type {
   TranscriptItem,
 } from "@/types/protocol";
 import type { AppState } from "./useAppStore";
+import { fileKind, type FileKind } from "@/lib/fileKind";
 
 export function selectPendingCount(s: AppState): number {
   return s.pending.length;
+}
+export function selectFileKind(s: AppState, path: string | null): FileKind {
+  if (!path) return "plain";
+  return fileKind(s.pending.find((p) => p.path === path));
 }
 export function selectPendingByPath(s: AppState, path: string): PendingFile | undefined {
   return s.pending.find((p) => p.path === path);

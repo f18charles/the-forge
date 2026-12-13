@@ -4,23 +4,24 @@ import FileToolbar from "./FileToolbar";
 import EditorPane from "./EditorPane";
 import DiffPane from "./DiffPane";
 import { useAppStore } from "@/store/useAppStore";
+import { selectFileKind } from "@/store/selectors";
 
 export default function FileViewTab() {
   const activeFile = useAppStore((s) => s.activeFile);
-  const fileView = useAppStore((s) => s.fileView);
-  const pending = useAppStore((s) =>
-    s.activeFile ? s.pending.find((p) => p.path === s.activeFile) : undefined,
+  const kind = useAppStore((s) => selectFileKind(s, s.activeFile));
+  const fileView = useAppStore((s) =>
+    s.activeFile ? (s.fileViewByPath[s.activeFile] ?? "edit") : "edit",
   );
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <OpenFileTabs />
-      {pending && <ReviewBanner />}
+      {kind !== "plain" && <ReviewBanner />}
       {activeFile ? (
         <>
-          <FileToolbar />
+          <FileToolbar kind={kind} />
           <div className="flex-1 min-h-0">
-            {fileView === "changes" && pending ? <DiffPane /> : <EditorPane />}
+            {fileView === "changes" && kind === "modified" ? <DiffPane /> : <EditorPane />}
           </div>
         </>
       ) : (

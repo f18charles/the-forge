@@ -23,7 +23,7 @@ export default function ReviewBanner() {
       ? "Agent created this file. Edit freely, then accept or reject."
       : pending.kind === "modified"
         ? "Agent modified this file. Review the changes, then accept or reject."
-        : "Agent deleted this file.";
+        : "Agent deleted this file. Accept to remove it from disk, or reject to keep it.";
 
   const reloadDiff = async () => {
     try {

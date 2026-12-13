@@ -45,7 +45,7 @@ export interface AppState {
   activeSessionId: string | null;
   openFiles: string[];
   activeFile: string | null;
-  fileView: FileView;
+  fileViewByPath: Record<string, FileView>;
   fileCache: Record<string, FileContent>;
   diffCache: Record<string, FileDiff>;
   drafts: Record<string, string>;
@@ -66,7 +66,7 @@ export interface AppState {
   openFile: (path: string) => Promise<void>;
   closeFile: (path: string) => void;
   setDraft: (path: string, text: string) => void;
-  setFileView: (v: FileView) => void;
+  setFileView: (path: string, v: FileView) => void;
   toggleTerminal: (open?: boolean) => void;
   setActiveTerminal: (id: string | null) => void;
   setStatus: (msg: string) => void;
@@ -129,7 +129,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeSessionId: null,
   openFiles: [],
   activeFile: null,
-  fileView: "edit",
+  fileViewByPath: {},
   fileCache: {},
   diffCache: {},
   drafts: {},
@@ -262,11 +262,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       ? get().openFiles
       : [...get().openFiles, path];
     const pending = get().pending.find((p) => p.path === path);
+    const kind = pending?.kind;
+    const remembered = get().fileViewByPath[path];
+    const view: FileView =
+      remembered ??
+      (kind === "modified" ? get().settings.editor.defaultView : "edit");
     set({
       openFiles: nextOpen,
       activeFile: path,
       mainTab: "files",
-      fileView: pending ? get().settings.editor.defaultView : "edit",
+      fileViewByPath: { ...get().fileViewByPath, [path]: view },
     });
     try {
       const content = await bridge.readFile(path);
@@ -304,8 +309,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }, 400);
   },
-  setFileView(v) {
-    set({ fileView: v });
+  setFileView(path, v) {
+    set((s) => ({ fileViewByPath: { ...s.fileViewByPath, [path]: v } }));
   },
   toggleTerminal(open) {
     const next = open ?? !get().terminalOpen;

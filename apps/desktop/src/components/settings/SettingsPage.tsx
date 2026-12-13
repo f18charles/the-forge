@@ -220,7 +220,7 @@ export default function SettingsPage() {
               onChange={(v) => update({ editor: { ...draft.editor, wordWrap: v } })}
             />
           </SettingRow>
-          <SettingRow label="Open agent files in" hint="Default view for pending files">
+          <SettingRow label="Open modified files in" hint="Default view for modified files">
             <select
               className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1"
               value={draft.editor.defaultView}

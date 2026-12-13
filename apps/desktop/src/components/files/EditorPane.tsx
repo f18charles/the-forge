@@ -1,17 +1,17 @@
 import Editor, { type OnMount } from "@monaco-editor/react";
+import { Range, type editor as MonacoEditor } from "monaco-editor";
 import { useEffect, useRef } from "react";
 import { languageFor } from "@/lib/language";
 import { ensureMonaco } from "@/lib/monaco";
 import { useAppStore } from "@/store/useAppStore";
+import { selectFileKind } from "@/store/selectors";
 
 export default function EditorPane() {
   const activeFile = useAppStore((s) => s.activeFile);
   const fileCache = useAppStore((s) => s.fileCache);
   const drafts = useAppStore((s) => s.drafts);
   const diffCache = useAppStore((s) => s.diffCache);
-  const pending = useAppStore((s) =>
-    s.activeFile ? s.pending.find((p) => p.path === s.activeFile) : undefined,
-  );
+  const kind = useAppStore((s) => selectFileKind(s, s.activeFile));
   const setDraft = useAppStore((s) => s.setDraft);
   const setCursor = useAppStore((s) => s.setCursor);
   const settings = useAppStore((s) => s.settings);
@@ -33,7 +33,7 @@ export default function EditorPane() {
   }
   const value = drafts[activeFile] ?? cached.content;
   const language = languageFor(activeFile).monaco;
-  const readOnly = !pending;
+  const readOnly = kind === "deleted" || kind === "plain";
   const diff = diffCache[activeFile];
 
   const onMount: OnMount = (editor) => {
@@ -46,21 +46,51 @@ export default function EditorPane() {
 
   const applyDecorations = () => {
     const editor = editorRef.current;
-    const monaco = (window as any).monaco;
-    if (!editor || !monaco || !diff || !pending) return;
-    const decos = diff.lines
-      .filter((l) => l.op === "add" && l.newNo)
-      .map((l) => ({
-        range: new monaco.Range(l.newNo!, 1, l.newNo!, 1),
-        options: { isWholeLine: true, linesDecorationsClassName: "border-l-2 border-secondary" },
-      }));
+    const model = editor?.getModel();
+    if (!editor || !model) return;
+    const full = model.getFullModelRange();
+    let decos: MonacoEditor.IModelDeltaDecoration[] = [];
+    if (kind === "new") {
+      decos = [
+        {
+          range: full,
+          options: {
+            isWholeLine: true,
+            className: "forge-added-line",
+            linesDecorationsClassName: "forge-added-gutter",
+          },
+        },
+      ];
+    } else if (kind === "deleted") {
+      decos = [
+        {
+          range: full,
+          options: {
+            isWholeLine: true,
+            className: "forge-removed-line",
+            linesDecorationsClassName: "forge-removed-gutter",
+          },
+        },
+      ];
+    } else if (kind === "modified" && diff) {
+      decos = diff.lines
+        .filter((l) => l.op === "add" && l.newNo)
+        .map((l) => ({
+          range: new Range(l.newNo!, 1, l.newNo!, 1),
+          options: {
+            isWholeLine: true,
+            className: "forge-added-line",
+            linesDecorationsClassName: "forge-added-gutter",
+          },
+        }));
+    }
     decorationsRef.current = editor.deltaDecorations(decorationsRef.current, decos);
   };
 
   useEffect(() => {
     applyDecorations();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [diff?.proposedHash, activeFile]);
+  }, [diff?.proposedHash, activeFile, kind]);
 
   return (
     <Editor

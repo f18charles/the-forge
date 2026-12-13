@@ -15,6 +15,18 @@
   ::selection {
     background: #bb86fc44;
   }
+  .forge-added-line {
+    background: rgba(3, 218, 198, 0.07) !important;
+  }
+  .forge-added-gutter {
+    border-right: 3px solid #03dac6;
+  }
+  .forge-removed-line {
+    background: rgba(207, 102, 121, 0.09) !important;
+  }
+  .forge-removed-gutter {
+    border-right: 3px solid #cf6679;
+  }
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
