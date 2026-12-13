@@ -12,6 +12,9 @@ export default function ReviewBanner() {
   const acceptFile = useAppStore((s) => s.acceptFile);
   const rejectFile = useAppStore((s) => s.rejectFile);
   const setStatus = useAppStore((s) => s.setStatus);
+  const diffLoaded = useAppStore((s) =>
+    s.activeFile ? !!s.diffCache[s.activeFile] : false,
+  );
   const setDiffCache = useAppStore.setState;
   const [busy, setBusy] = useState(false);
 
@@ -69,8 +72,13 @@ export default function ReviewBanner() {
           </>
         ) : (
           <>
-            <Button variant="secondary" size="sm" disabled={busy} onClick={accept}>
-              ✓ Accept
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy || !diffLoaded}
+              onClick={accept}
+            >
+              {diffLoaded ? "✓ Accept" : "Loading diff…"}
             </Button>
             <Button
               variant="outline"
