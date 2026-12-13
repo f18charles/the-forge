@@ -52,6 +52,7 @@ fn request(model: &str, messages: Vec<ChatMessage>) -> ChatRequest {
         tools: vec![],
         max_tokens: 64,
         reasoning: ReasoningLevel::Off,
+        cancel: None,
     }
 }
 
@@ -112,7 +113,7 @@ async fn missing_reasoning_content_on_a_tool_followup_is_rejected() {
         .mount(&server)
         .await;
 
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()))
+    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
         .unwrap();
     let assistant_without = ChatMessage {
         role: "assistant".into(),
@@ -164,7 +165,7 @@ async fn auth_errors_surface_and_classify() {
         .respond_with(ResponseTemplate::new(401).set_body_string("invalid api key"))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("bad".into()))
+    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("bad".into()), false)
         .unwrap();
     let err = match provider.stream(request("m", vec![user("hi")])).await {
         Ok(_) => panic!("401 expected"),
@@ -182,7 +183,7 @@ async fn unknown_model_is_a_404() {
         .respond_with(ResponseTemplate::new(404).set_body_string("model not found"))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()))
+    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
         .unwrap();
     let err = match provider.stream(request("nope", vec![user("hi")])).await {
         Ok(_) => panic!("404 expected"),
@@ -212,7 +213,7 @@ async fn retry_after_is_honored_then_succeeds() {
         .mount(&server)
         .await;
 
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()))
+    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
         .unwrap();
     let out = drain(provider.as_ref(), request("m", vec![user("hi")])).await;
     assert_eq!(out.text, "ok");
@@ -234,7 +235,7 @@ async fn malformed_sse_lines_are_skipped() {
         )))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()))
+    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
         .unwrap();
     let out = drain(provider.as_ref(), request("m", vec![user("hi")])).await;
     assert_eq!(out.text, "ok");
@@ -253,7 +254,7 @@ async fn two_parallel_tool_calls_arrive() {
         )))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()))
+    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
         .unwrap();
     let out = drain(provider.as_ref(), request("m", vec![user("hi")])).await;
     let mut ids: Vec<_> = out.tools.iter().map(|t| t.id.clone()).collect();
@@ -272,10 +273,179 @@ async fn omitted_usage_yields_no_usage_chunk() {
         ))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()))
+    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
         .unwrap();
     let out = drain(provider.as_ref(), request("m", vec![user("hi")])).await;
     assert!(out.usage.is_none(), "provider omitted usage");
+}
+
+#[tokio::test]
+async fn non_reasoning_provider_never_receives_thinking() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(sse(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}
+
+data: [DONE]
+
+",
+        ))
+        .mount(&server)
+        .await;
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::OpenAi),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
+    let mut req = request("m", vec![user("hi")]);
+    req.reasoning = ReasoningLevel::High;
+    let out = drain(provider.as_ref(), req).await;
+    assert_eq!(out.text, "ok");
+    let received = server.received_requests().await.unwrap();
+    let body = String::from_utf8_lossy(&received[0].body);
+    assert!(
+        !body.contains("thinking"),
+        "unsupported provider must not receive thinking: {body}"
+    );
+    assert!(!body.contains("reasoning_effort"));
+}
+
+#[tokio::test]
+async fn reasoning_provider_receives_disabled_thinking_when_off() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(sse(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}
+
+data: [DONE]
+
+",
+        ))
+        .mount(&server)
+        .await;
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::OpenAi),
+        Some("k".into()),
+        true,
+    )
+    .unwrap();
+    drain(provider.as_ref(), request("m", vec![user("hi")])).await;
+    let received = server.received_requests().await.unwrap();
+    let body = String::from_utf8_lossy(&received[0].body);
+    assert!(body.contains("\"thinking\":{\"type\":\"disabled\"}"), "body: {body}");
+}
+
+#[tokio::test]
+async fn anthropic_stream_errors_and_truncation_are_errors() {
+    let error_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(sse(concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}
+
+",
+            "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"overloaded\"}}
+
+"
+        )))
+        .mount(&error_server)
+        .await;
+    let provider = build_provider(
+        &cfg(error_server.uri(), ProviderKind::Anthropic),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
+    let err = match provider.stream(request("m", vec![user("hi")])).await {
+        Ok(mut stream) => {
+            let mut found = None;
+            while let Some(chunk) = stream.next().await {
+                if let Err(e) = chunk {
+                    found = Some(e);
+                    break;
+                }
+            }
+            found.expect("stream error event must surface")
+        }
+        Err(e) => e,
+    };
+    assert!(err.message.contains("overloaded"), "{}", err.message);
+
+    let trunc_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(sse(concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}
+
+",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"},\"usage\":{\"output_tokens\":2}}
+
+",
+            "data: {\"type\":\"message_stop\"}
+
+"
+        )))
+        .mount(&trunc_server)
+        .await;
+    let provider = build_provider(
+        &cfg(trunc_server.uri(), ProviderKind::Anthropic),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
+    let err = match provider.stream(request("m", vec![user("hi")])).await {
+        Ok(mut stream) => {
+            let mut found = None;
+            while let Some(chunk) = stream.next().await {
+                if let Err(e) = chunk {
+                    found = Some(e);
+                    break;
+                }
+            }
+            found.expect("max_tokens must surface as an error")
+        }
+        Err(e) => e,
+    };
+    assert!(err.message.contains("max_tokens"), "{}", err.message);
+}
+
+#[tokio::test]
+async fn anthropic_stream_emits_done() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(sse(concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}
+
+",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}
+
+",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}
+
+",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}
+
+",
+            "data: {\"type\":\"message_stop\"}
+
+"
+        )))
+        .mount(&server)
+        .await;
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::Anthropic),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
+    let out = drain(provider.as_ref(), request("m", vec![user("hi")])).await;
+    assert_eq!(out.text, "ok");
+    assert!(out.done, "Anthropic must emit Done after message_stop");
+    assert_eq!(out.usage, Some((1, 2)));
 }
 
 // ---- Full runner loops -------------------------------------------------
@@ -315,7 +485,7 @@ async fn run_loop(model: &str, provider_cfg: ProviderConfig) -> TempDir {
     ));
     let store = Arc::new(Store::open(&root.join(".forge/forge.db")).unwrap());
     let term = Arc::new(TermManager::new(root.clone(), tx.clone()));
-    let provider = build_provider(&provider_cfg, Some("k".into())).unwrap();
+    let provider = build_provider(&provider_cfg, Some("k".into()), false).unwrap();
     let sid = "sess-mock".to_string();
 
     let deps = RunnerDeps {

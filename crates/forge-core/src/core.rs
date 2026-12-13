@@ -247,7 +247,8 @@ impl Core {
                 ForgeError::provider(format!("unknown provider: {}", session.provider))
             })?;
         let api_key = get_api_key(&provider_cfg.id);
-        let provider = build_provider(&provider_cfg, api_key)?;
+        let supports_reasoning = provider_cfg.supports_reasoning_for(&session.model);
+        let provider = build_provider(&provider_cfg, api_key, supports_reasoning)?;
 
         let budget = self.budget.clone();
         let bus_sender = self.bus.sender();
@@ -510,7 +511,6 @@ impl Core {
     }
 
     pub fn set_api_key(&self, provider_id: &str, key: &str) -> ForgeResult<Settings> {
-        self.require_state()?;
         let mut settings = self.settings.lock().unwrap().clone();
         if !settings.providers.iter().any(|p| p.id == provider_id) {
             return Err(ForgeError::not_found(format!("unknown provider: {provider_id}")));
@@ -519,6 +519,22 @@ impl Core {
         for provider in &mut settings.providers {
             if provider.id == provider_id {
                 provider.api_key_set = true;
+            }
+        }
+        save_settings(&settings)?;
+        *self.settings.lock().unwrap() = settings.clone();
+        Ok(settings)
+    }
+
+    pub fn clear_api_key(&self, provider_id: &str) -> ForgeResult<Settings> {
+        let mut settings = self.settings.lock().unwrap().clone();
+        if !settings.providers.iter().any(|p| p.id == provider_id) {
+            return Err(ForgeError::not_found(format!("unknown provider: {provider_id}")));
+        }
+        crate::settings::clear_api_key(provider_id)?;
+        for provider in &mut settings.providers {
+            if provider.id == provider_id {
+                provider.api_key_set = false;
             }
         }
         save_settings(&settings)?;

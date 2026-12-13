@@ -70,6 +70,22 @@ pub fn migrate_settings(v: &mut serde_json::Value) {
         }
     }
 
+    // A provider id that no longer exists must not brick every run: coerce it
+    // to the first registered provider (presets start with DeepSeek).
+    let known: Vec<String> = obj
+        .get("providers")
+        .and_then(|p| p.as_array())
+        .map(|list| {
+            list.iter()
+                .filter_map(|p| p.get("id").and_then(|id| id.as_str()).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let first_known = known.first().cloned().unwrap_or_else(|| "deepseek".to_string());
+    if !known.is_empty() && !known.contains(&default_provider) {
+        obj.insert("provider".to_string(), serde_json::Value::String(first_known.clone()));
+    }
+
     if let Some(models) = obj.get_mut("models").and_then(|m| m.as_object_mut()) {
         for role in ["architect", "builder"] {
             let Some(entry) = models.get_mut(role) else {
@@ -81,6 +97,12 @@ pub fn migrate_settings(v: &mut serde_json::Value) {
                     "provider": default_provider,
                     "model": migrated
                 });
+            } else if let Some(provider) = entry.get("provider").and_then(|p| p.as_str()) {
+                if !known.is_empty()
+                    && !known.iter().any(|k| k == provider)
+                {
+                    entry["provider"] = serde_json::Value::String(first_known.clone());
+                }
             }
         }
     }
@@ -225,6 +247,20 @@ mod tests {
         let s: Settings = serde_json::from_value(v).unwrap();
         assert_eq!(s.providers.len(), 1);
         assert_eq!(s.providers[0].headers.get("X-Test").map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn unknown_provider_id_is_coerced() {
+        let mut v = legacy_json();
+        v["provider"] = serde_json::json!("some-old-provider");
+        v["models"]["architect"] = serde_json::json!({
+            "provider": "some-old-provider",
+            "model": "deepseek-v4-pro"
+        });
+        migrate_settings(&mut v);
+        let s: Settings = serde_json::from_value(v).unwrap();
+        assert_eq!(s.provider, "deepseek");
+        assert_eq!(s.models.architect.provider, "deepseek");
     }
 
     #[test]

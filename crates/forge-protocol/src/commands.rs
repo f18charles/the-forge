@@ -82,6 +82,10 @@ pub struct SetApiKeyArgs { pub provider_id: String, pub key: String }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ClearApiKeyArgs { pub provider_id: String }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TestProviderArgs { pub provider_id: String, pub model_id: String }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -114,6 +118,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "get_settings",
     "save_settings",
     "set_api_key",
+    "clear_api_key",
     "test_provider",
     "list_models",
 ];

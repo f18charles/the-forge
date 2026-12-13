@@ -65,6 +65,17 @@ impl ProviderConfig {
         self.models = models;
         self
     }
+
+    /// True only when the registry entry for this model declares reasoning
+    /// support. Providers that did not declare it must never receive the
+    /// DeepSeek-specific `thinking` parameter.
+    pub fn supports_reasoning_for(&self, model: &str) -> bool {
+        self.models
+            .iter()
+            .find(|m| m.id == model)
+            .map(|m| m.supports_reasoning)
+            .unwrap_or(false)
+    }
 }
 
 /// Built-in provider presets. Data, not code paths: adding a provider here is
@@ -151,6 +162,21 @@ mod tests {
         let ids: Vec<_> = ds.models.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, ["deepseek-flash", "deepseek-v4-pro"]);
         assert!(ds.models.iter().all(|m| m.supports_reasoning));
+    }
+
+    #[test]
+    fn reasoning_support_is_declared_per_model() {
+        let ds = default_providers()
+            .into_iter()
+            .find(|p| p.id == "deepseek")
+            .unwrap();
+        assert!(ds.supports_reasoning_for("deepseek-flash"));
+        assert!(!ds.supports_reasoning_for("unknown-model"));
+        let openai = default_providers()
+            .into_iter()
+            .find(|p| p.id == "openai")
+            .unwrap();
+        assert!(!openai.supports_reasoning_for("gpt-4.1"));
     }
 
     #[test]

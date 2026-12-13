@@ -72,6 +72,7 @@ export function createTauriBridge(): Bridge {
     getSettings: () => call("get_settings"),
     saveSettings: (settings: Settings) => call("save_settings", { args: { settings } }),
     setApiKey: (providerId, key) => call("set_api_key", { args: { providerId, key } }),
+    clearApiKey: (providerId) => call("clear_api_key", { args: { providerId } }),
     testProvider: (providerId, modelId) =>
       call("test_provider", { args: { providerId, modelId } }),
     listModels: (providerId) => call("list_models", { args: { providerId } }),

@@ -199,6 +199,7 @@ impl SessionRunner {
                 tools: specs.clone(),
                 max_tokens: 8192,
                 reasoning: reasoning_level,
+                cancel: Some(self.cancelled.clone()),
             };
 
             let stream = self.deps.provider.stream(req).await?;

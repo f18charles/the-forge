@@ -4,15 +4,14 @@ use forge_protocol::{ForgeError, ForgeResult};
 use futures::stream::BoxStream;
 use futures::StreamExt;
 use serde_json::json;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-/// One initial request plus up to three retries.
-const MAX_ATTEMPTS: u32 = 4;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 pub struct OpenAiCompatProvider {
     base_url: String,
     api_key: String,
     headers: std::collections::BTreeMap<String, String>,
+    supports_reasoning: bool,
     client: reqwest::Client,
 }
 
@@ -21,81 +20,11 @@ impl OpenAiCompatProvider {
         base_url: String,
         api_key: String,
         headers: std::collections::BTreeMap<String, String>,
+        supports_reasoning: bool,
     ) -> Self {
-        Self { base_url, api_key, headers, client: super::http_client() }
+        Self { base_url, api_key, headers, supports_reasoning, client: super::http_client() }
     }
 
-    /// Retry network errors, 429 and 5xx with backoff; honor `Retry-After`.
-    /// Other 4xx are returned immediately.
-    async fn send_with_retry(
-        &self,
-        url: &str,
-        body: &serde_json::Value,
-    ) -> ForgeResult<reqwest::Response> {
-        let mut attempt = 0u32;
-        loop {
-            let mut builder = self
-                .client
-                .post(url)
-                .header("Accept", "text/event-stream")
-                .json(body);
-            for (name, value) in &self.headers {
-                builder = builder.header(name.as_str(), value.as_str());
-            }
-            if !self.api_key.is_empty() {
-                builder = builder.bearer_auth(&self.api_key);
-            }
-            match builder.send().await {
-                Ok(resp) => {
-                    let status = resp.status();
-                    if status.is_success() {
-                        return Ok(resp);
-                    }
-                    let retryable = status.as_u16() == 429 || status.is_server_error();
-                    if retryable && attempt + 1 < MAX_ATTEMPTS {
-                        let wait = retry_after(&resp).unwrap_or_else(|| backoff(attempt));
-                        attempt += 1;
-                        tokio::time::sleep(wait).await;
-                        continue;
-                    }
-                    let text = resp.text().await.unwrap_or_default();
-                    // Never include the key in the error.
-                    let excerpt: String = text.chars().take(300).collect();
-                    return Err(ForgeError::provider(format!("HTTP {status}: {excerpt}")));
-                }
-                Err(e) => {
-                    let retryable = e.is_timeout() || e.is_connect() || e.is_request();
-                    if retryable && attempt + 1 < MAX_ATTEMPTS {
-                        attempt += 1;
-                        tokio::time::sleep(backoff(attempt)).await;
-                        continue;
-                    }
-                    return Err(ForgeError::provider(format!("request failed: {e}")));
-                }
-            }
-        }
-    }
-}
-
-fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
-    let secs = resp
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)?
-        .to_str()
-        .ok()?
-        .trim()
-        .parse::<u64>()
-        .ok()?;
-    Some(Duration::from_secs(secs.min(60)))
-}
-
-fn backoff(attempt: u32) -> Duration {
-    let base = 500u64.saturating_mul(1u64 << attempt.min(5));
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos() as u64)
-        .unwrap_or(0);
-    Duration::from_millis(base + nanos % 250)
 }
 
 #[async_trait]
@@ -116,14 +45,36 @@ impl LlmProvider for OpenAiCompatProvider {
             "stream_options": { "include_usage": true },
             "max_tokens": req.max_tokens,
         });
-        if let (Some(obj), serde_json::Value::Object(extra)) =
-            (body.as_object_mut(), thinking_params(req.reasoning))
-        {
-            for (key, value) in extra {
-                obj.insert(key, value);
+        // Only providers that declared reasoning support may receive the
+        // DeepSeek-specific `thinking` parameter; others 400 on unknown args.
+        if self.supports_reasoning {
+            if let (Some(obj), serde_json::Value::Object(extra)) =
+                (body.as_object_mut(), thinking_params(req.reasoning))
+            {
+                for (key, value) in extra {
+                    obj.insert(key, value);
+                }
             }
         }
-        let resp = self.send_with_retry(&url, &body).await?;
+        let cancel: Option<Arc<AtomicBool>> = req.cancel.clone();
+        let resp = super::send_with_retry(
+            || {
+                let mut builder = self
+                    .client
+                    .post(&url)
+                    .header("Accept", "text/event-stream")
+                    .json(&body);
+                for (name, value) in &self.headers {
+                    builder = builder.header(name.as_str(), value.as_str());
+                }
+                if !self.api_key.is_empty() {
+                    builder = builder.bearer_auth(&self.api_key);
+                }
+                builder
+            },
+            &cancel,
+        )
+        .await?;
         let byte_stream = resp.bytes_stream();
         let state = OpenAiStreamState::default();
         let s = futures::stream::unfold(
@@ -527,8 +478,8 @@ mod wire_format_tests {
 
     #[test]
     fn backoff_grows_with_attempts() {
-        assert!(backoff(0) >= Duration::from_millis(500));
-        assert!(backoff(3) >= Duration::from_millis(4000));
+        assert!(super::super::backoff(0) >= std::time::Duration::from_millis(500));
+        assert!(super::super::backoff(3) >= std::time::Duration::from_millis(4000));
     }
 
     #[test]

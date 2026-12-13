@@ -2,7 +2,7 @@ use crate::state::AppState;
 use forge_protocol::{
     AcceptFileArgs, ArchGraph, Conflict, ConflictDecision, ContextStatus, CreateSessionArgs,
     DirEntry, FileContent, FileDiff, ForgeError, ListDirArgs, OpenProjectArgs,
-    ListModelsArgs, ModelInfo, PendingFile, ProcessInfo, ProviderTestResult, ReadContextFileArgs,
+    ClearApiKeyArgs, ListModelsArgs, ModelInfo, PendingFile, ProcessInfo, ProviderTestResult, ReadContextFileArgs,
     ReadFileArgs, ReorderContextFilesArgs, ResolveConflictArgs, SaveSettingsArgs, SendPromptArgs,
     SessionIdArgs, SessionInfo, SetApiKeyArgs, Settings, Snapshot, TermCloseArgs, TermInputArgs,
     TermOpenArgs, TermResizeArgs, TestProviderArgs, UpdatePendingFileArgs, WriteContextFileArgs,
@@ -131,6 +131,11 @@ pub async fn set_api_key(state: State<'_, AppState>, args: SetApiKeyArgs) -> Res
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub async fn clear_api_key(state: State<'_, AppState>, args: ClearApiKeyArgs) -> Result<Settings, ForgeError> {
+    state.core.clear_api_key(&args.provider_id)
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub async fn test_provider(state: State<'_, AppState>, args: TestProviderArgs) -> Result<ProviderTestResult, ForgeError> {
     state.core.test_provider(&args.provider_id, &args.model_id).await
 }
@@ -167,6 +172,7 @@ macro_rules! handler {
             get_settings,
             save_settings,
             set_api_key,
+            clear_api_key,
             test_provider,
             list_models,
         ]

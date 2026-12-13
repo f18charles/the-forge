@@ -265,6 +265,7 @@ export type TermResizeArgs = { processId: string; cols: number; rows: number };
 export type TermCloseArgs = { processId: string };
 export type SaveSettingsArgs = { settings: Settings };
 export type SetApiKeyArgs = { providerId: string; key: string };
+export type ClearApiKeyArgs = { providerId: string };
 export type TestProviderArgs = { providerId: string; modelId: string };
 export type ListModelsArgs = { providerId: string };
 

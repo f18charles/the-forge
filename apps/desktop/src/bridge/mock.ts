@@ -272,6 +272,15 @@ export function createMockBridge(): Bridge {
       };
       return clone(snap.settings);
     },
+    async clearApiKey(providerId: string) {
+      snap.settings = {
+        ...snap.settings,
+        providers: snap.settings.providers.map((p) =>
+          p.id === providerId ? { ...p, apiKeySet: false } : p,
+        ),
+      };
+      return clone(snap.settings);
+    },
     async testProvider(providerId: string, _modelId: string) {
       const provider = snap.settings.providers.find((p) => p.id === providerId);
       const result: ProviderTestResult = !provider

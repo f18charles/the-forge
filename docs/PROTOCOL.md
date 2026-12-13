@@ -290,6 +290,7 @@ with camelCase keys. All commands return `Result<T, ForgeError>`.
 | getSettings | — | Settings |
 | saveSettings | { settings } | Settings |
 | setApiKey | { providerId, key } | Settings |
+| clearApiKey | { providerId } | Settings |
 | testProvider | { providerId, modelId } | ProviderTestResult |
 | listModels | { providerId } | ModelInfo[] |
 

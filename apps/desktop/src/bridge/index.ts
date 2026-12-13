@@ -44,6 +44,7 @@ export interface Bridge {
   getSettings(): Promise<Settings>;
   saveSettings(s: Settings): Promise<Settings>;
   setApiKey(providerId: string, key: string): Promise<Settings>;
+  clearApiKey(providerId: string): Promise<Settings>;
   testProvider(providerId: string, modelId: string): Promise<ProviderTestResult>;
   listModels(providerId: string): Promise<ModelInfo[]>;
   on(event: string, handler: (payload: any) => void): Promise<() => void>;

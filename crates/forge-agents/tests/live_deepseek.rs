@@ -45,12 +45,13 @@ fn request(reasoning: ReasoningLevel) -> ChatRequest {
         }],
         max_tokens: 32,
         reasoning,
+        cancel: None,
     }
 }
 
 async fn run(reasoning: ReasoningLevel) {
     let key = std::env::var("DEEPSEEK_API_KEY").expect("DEEPSEEK_API_KEY is required");
-    let provider = build_provider(&config(), Some(key)).unwrap();
+    let provider = build_provider(&config(), Some(key), true).unwrap();
     let mut stream = provider.stream(request(reasoning)).await.expect("request ok");
     let mut text = String::new();
     let mut reasoning_seen = false;

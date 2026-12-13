@@ -38,43 +38,43 @@ impl LlmProvider for AnthropicProvider {
         let mut body = json!({
             "model": req.model,
             "messages": messages,
-            "tools": req.tools.iter().map(|t| json!({
-                "name": t.name,
-                "description": t.description,
-                "input_schema": t.schema
-            })).collect::<Vec<_>>(),
             "stream": true,
             "max_tokens": req.max_tokens,
         });
+        if !req.tools.is_empty() {
+            body["tools"] = json!(req.tools.iter().map(|t| json!({
+                "name": t.name,
+                "description": t.description,
+                "input_schema": t.schema
+            })).collect::<Vec<_>>());
+        }
         if let Some(system) = system {
             body["system"] = json!(system);
         }
-        let mut builder = self
-            .client
-            .post(&url)
-            .header("Accept", "text/event-stream")
-            .header("x-api-key", &self.api_key)
-            .header("anthropic-version", "2023-06-01");
-        for (name, value) in &self.headers {
-            builder = builder.header(name.as_str(), value.as_str());
-        }
-        let resp = builder
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| ForgeError::provider(format!("request failed: {e}")))?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            let excerpt: String = body.chars().take(300).collect();
-            return Err(ForgeError::provider(format!("HTTP {status}: {excerpt}")));
-        }
+        let cancel = req.cancel.clone();
+        let resp = super::send_with_retry(
+            || {
+                let mut builder = self
+                    .client
+                    .post(&url)
+                    .header("Accept", "text/event-stream")
+                    .header("x-api-key", &self.api_key)
+                    .header("anthropic-version", "2023-06-01")
+                    .json(&body);
+                for (name, value) in &self.headers {
+                    builder = builder.header(name.as_str(), value.as_str());
+                }
+                builder
+            },
+            &cancel,
+        )
+        .await?;
         let st = AnthropicState::default();
         let byte_stream = resp.bytes_stream();
         let s = futures::stream::unfold((byte_stream, st), |(mut bs, mut st)| async move {
             loop {
                 if let Some(c) = st.next_chunk() {
-                    return Some((Ok(c), (bs, st)));
+                    return Some((c, (bs, st)));
                 }
                 match bs.next().await {
                     Some(Ok(bytes)) => st.buf.push_str(&String::from_utf8_lossy(&bytes)),
@@ -96,6 +96,8 @@ struct AnthropicState {
     usage_input: u64,
     usage_output: u64,
     done: bool,
+    pending_done: bool,
+    truncated: bool,
 }
 
 #[derive(Default)]
@@ -106,13 +108,17 @@ struct PartialTool {
 }
 
 impl AnthropicState {
-    fn next_chunk(&mut self) -> Option<StreamChunk> {
+    fn next_chunk(&mut self) -> Option<ForgeResult<StreamChunk>> {
         loop {
+            if self.pending_done {
+                self.pending_done = false;
+                return Some(Ok(StreamChunk::Done));
+            }
             let nl = self.buf.find('\n')?;
             let line = self.buf[..nl].to_string();
             self.buf.drain(..=nl);
-            let line = line.trim();
-            if line.is_empty() {
+            let line = line.trim_end_matches('\r').trim();
+            if line.is_empty() || line.starts_with(':') {
                 continue;
             }
             let data = match line.strip_prefix("data:") {
@@ -125,6 +131,16 @@ impl AnthropicState {
             };
             let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
             match ty {
+                "error" => {
+                    let message = v
+                        .get("error")
+                        .and_then(|e| e.get("message"))
+                        .and_then(|m| m.as_str())
+                        .unwrap_or("stream error");
+                    return Some(Err(ForgeError::provider(format!(
+                        "HTTP 500: provider stream error: {message}"
+                    ))));
+                }
                 "content_block_start" => {
                     if let Some(block) = v.get("content_block") {
                         if block.get("type").and_then(|t| t.as_str()) == Some("tool_use") {
@@ -146,7 +162,7 @@ impl AnthropicState {
                         if dt == "text_delta" {
                             if let Some(text) = delta.get("text").and_then(|t| t.as_str()) {
                                 if !text.is_empty() {
-                                    return Some(StreamChunk::Text(text.to_string()));
+                                    return Some(Ok(StreamChunk::Text(text.to_string())));
                                 }
                             }
                         } else if dt == "input_json_delta" {
@@ -161,17 +177,29 @@ impl AnthropicState {
                 "content_block_stop" => {
                     if let Some(t) = self.current_tool.take() {
                         let args = serde_json::from_str(&t.json).unwrap_or(serde_json::json!({}));
-                        return Some(StreamChunk::ToolCall(ToolCallReq {
+                        return Some(Ok(StreamChunk::ToolCall(ToolCallReq {
                             id: t.id,
                             name: t.name,
                             args,
-                        }));
+                        })));
                     }
                 }
                 "message_delta" => {
                     if let Some(u) = v.get("usage") {
                         if let Some(o) = u.get("output_tokens").and_then(|x| x.as_u64()) {
                             self.usage_output = o;
+                        }
+                    }
+                    if let Some(reason) = v
+                        .get("delta")
+                        .and_then(|d| d.get("stop_reason"))
+                        .and_then(|r| r.as_str())
+                    {
+                        if reason == "max_tokens" && !self.truncated {
+                            self.truncated = true;
+                            return Some(Err(ForgeError::provider(
+                                "max_tokens reached — the reply was cut off; raise the limit or shorten the task",
+                            )));
                         }
                     }
                 }
@@ -187,13 +215,14 @@ impl AnthropicState {
                 "message_stop" => {
                     if !self.done {
                         self.done = true;
-                        return Some(StreamChunk::Usage {
+                        self.pending_done = true;
+                        return Some(Ok(StreamChunk::Usage {
                             input: self.usage_input,
                             cache_hit: 0,
                             output: self.usage_output,
-                        });
+                        }));
                     }
-                    return Some(StreamChunk::Done);
+                    return Some(Ok(StreamChunk::Done));
                 }
                 _ => {}
             }

@@ -24,11 +24,17 @@ export default function AgentsTab() {
     );
   }
 
-  const lastError = [...errors]
-    .reverse()
-    .find(
-      (e) => e.sessionId === activeSessionId && !dismissedErrors.includes(e.id),
-    );
+  const activeSession = sessions.find((s) => s.id === activeSessionId);
+  // The banner describes the last run: it disappears as soon as the session
+  // leaves the error state.
+  const lastError =
+    activeSession?.state === "error"
+      ? [...errors]
+          .reverse()
+          .find(
+            (e) => e.sessionId === activeSessionId && !dismissedErrors.includes(e.id),
+          )
+      : undefined;
 
   return (
     <div className="flex flex-col h-full min-h-0">

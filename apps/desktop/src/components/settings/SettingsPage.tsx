@@ -28,6 +28,7 @@ export default function SettingsPage() {
   const current = useAppStore((s) => s.settings);
   const saveSettings = useAppStore((s) => s.saveSettings);
   const setMainTab = useAppStore((s) => s.setMainTab);
+  const setStatus = useAppStore((s) => s.setStatus);
   const [draft, setDraft] = useState<Settings>(current);
   const [saved, setSaved] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -78,8 +79,8 @@ export default function SettingsPage() {
       setApiKey("");
       setDraft(next);
       await saveSettings(next);
-    } catch {
-      /* ignore */
+    } catch (e) {
+      setStatus((e as { message?: string }).message ?? "Could not save the API key");
     }
   };
 
@@ -134,10 +135,27 @@ export default function SettingsPage() {
     setEditingId(id);
   };
 
-  const removeProvider = (id: string) => {
+  const removeProvider = async (id: string) => {
     const providers = draft.providers.filter((p) => p.id !== id);
-    const provider = draft.provider === id && providers[0] ? providers[0].id : draft.provider;
-    update({ providers, provider });
+    const fallback = providers[0];
+    const provider = draft.provider === id && fallback ? fallback.id : draft.provider;
+    const repoint = (ref: Settings["models"]["architect"]) =>
+      ref.provider === id && fallback
+        ? { provider: fallback.id, model: fallback.models[0]?.id ?? "" }
+        : ref;
+    update({
+      providers,
+      provider,
+      models: {
+        architect: repoint(draft.models.architect),
+        builder: repoint(draft.models.builder),
+      },
+    });
+    try {
+      await getBridge().clearApiKey(id);
+    } catch {
+      /* the provider is gone from settings even if the keychain call failed */
+    }
   };
 
   const modelRefValue = (ref: Settings["models"]["architect"]) => `${ref.provider}/${ref.model}`;
@@ -293,7 +311,7 @@ export default function SettingsPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => removeProvider(editing.id)}
+                      onClick={() => void removeProvider(editing.id)}
                     >
                       Remove provider
                     </Button>
