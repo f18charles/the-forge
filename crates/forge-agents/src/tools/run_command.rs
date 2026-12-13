@@ -23,7 +23,13 @@ pub async fn run(deps: &ToolDeps, args: &serde_json::Value) -> ToolOutcome {
     let Some(cmd) = args.get("command").and_then(|c| c.as_str()) else {
         return ToolOutcome::Err("missing command".to_string());
     };
-    let approved = args.get("approved").and_then(|b| b.as_bool()).unwrap_or(false);
+    let approved_arg = args.get("approved").and_then(|b| b.as_bool()).unwrap_or(false);
+    let already_approved = deps
+        .approved_commands
+        .lock()
+        .map(|set| set.contains(cmd))
+        .unwrap_or(false);
+    let approved = approved_arg || already_approved;
 
     if deps.settings.approve_shell_commands && !approved {
         return ToolOutcome::NeedsUser(Conflict {

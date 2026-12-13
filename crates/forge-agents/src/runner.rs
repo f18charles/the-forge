@@ -14,7 +14,7 @@ use futures::StreamExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{broadcast, oneshot, Notify};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -40,11 +40,17 @@ pub struct SessionRunner {
     session: Mutex<SessionInfo>,
     deps: RunnerDeps,
     cancelled: Arc<AtomicBool>,
+    cancel_notify: Arc<Notify>,
 }
 
 impl SessionRunner {
     pub fn new(session: SessionInfo, deps: RunnerDeps) -> Self {
-        Self { session: Mutex::new(session), deps, cancelled: Arc::new(AtomicBool::new(false)) }
+        Self {
+            session: Mutex::new(session),
+            deps,
+            cancelled: Arc::new(AtomicBool::new(false)),
+            cancel_notify: Arc::new(Notify::new()),
+        }
     }
 
     pub fn session_id(&self) -> String {
@@ -53,6 +59,7 @@ impl SessionRunner {
 
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
+        self.cancel_notify.notify_waiters();
     }
 
     fn set_state(&self, state: SessionState, step: &str, progress: f64) {
@@ -309,7 +316,13 @@ impl SessionRunner {
                         false,
                     ),
                     ToolOutcome::NeedsUser(conflict) => {
-                        let (c, suspended) = self.handle_conflict(conflict, &sid).await?;
+                        let Some((c, suspended)) = self.handle_conflict(conflict, &sid).await?
+                        else {
+                            // Stopped while waiting: the conflict was kept and the
+                            // offending file rejected, so nothing proceeds.
+                            self.set_state(SessionState::Idle, "stopped", 1.0);
+                            return Ok(());
+                        };
                         (forge_protocol::ToolCallStatus::Ok, c, suspended)
                     }
                 };
@@ -393,7 +406,7 @@ impl SessionRunner {
         &self,
         mut conflict: Conflict,
         sid: &str,
-    ) -> Result<(String, bool), ForgeError> {
+    ) -> Result<Option<(String, bool)>, ForgeError> {
         // Store and emit.
         if conflict.session_id.is_empty() {
             conflict.session_id = sid.to_string();
@@ -415,10 +428,33 @@ impl SessionRunner {
         }
         self.set_state(SessionState::WaitingForUser, "waiting", 0.5);
 
-        // Suspend until decision.
-        let payload = rx.await.map_err(|_| {
-            ForgeError::internal("conflict decision channel closed before decision".to_string())
-        })?;
+        // Suspend until decision, or until the run is stopped.
+        let payload = tokio::select! {
+            r = rx => r.map_err(|_| {
+                ForgeError::internal("conflict decision channel closed before decision".to_string())
+            })?,
+            _ = self.cancel_notify.notified() => {
+                // Rule 5 on stop: keep the architecture, reject the offending
+                // file, record the decision, and leave the session idle.
+                if let Some(e) = conflict.evidence.first() {
+                    let path = strip_line_suffix(e);
+                    if let Ok(mut ov) = self.deps.tool_deps.overlay.lock() {
+                        let _ = ov.reject(path);
+                    }
+                }
+                let mut kept = conflict.clone();
+                kept.status = ConflictStatus::Kept;
+                let _ = self.deps.bus.send(CoreEvent::ConflictUpdated(kept));
+                if let Ok(mut a) = self.deps.tool_deps.audit.lock() {
+                    let _ = a.append(
+                        Some(sid),
+                        AuditKind::ConflictResolved,
+                        serde_json::json!({"decision": "keep", "reason": "stopped"}),
+                    );
+                }
+                return Ok(None);
+            }
+        };
 
         // Record resolution in conflict status.
         if let Ok(mut a) = self.deps.tool_deps.audit.lock() {
@@ -433,29 +469,67 @@ impl SessionRunner {
         }
 
         let content = match payload.decision {
-            ConflictDecision::Approve => "approved by user, continue".to_string(),
-            ConflictDecision::Keep => {
-                // Reject the staged file. Architecture evidence is "path:line";
-                // protected-path and shell evidence is the raw path/command.
-                if let Some(e) = conflict.evidence.first() {
-                    let path = strip_line_suffix(e);
-                    if let Ok(mut ov) = self.deps.tool_deps.overlay.lock() {
-                        let _ = ov.reject(path);
+            ConflictDecision::Approve => {
+                if conflict.rule_source == "shell" {
+                    // Rule 6: an approved command runs now, with capped output.
+                    let cmd = conflict.evidence.first().cloned().unwrap_or_default();
+                    if let Ok(mut set) = self.deps.tool_deps.approved_commands.lock() {
+                        set.insert(cmd.clone());
                     }
+                    if let Ok(mut a) = self.deps.tool_deps.audit.lock() {
+                        let _ = a.append(
+                            Some(sid),
+                            AuditKind::CommandApproved,
+                            serde_json::json!({"command": cmd}),
+                        );
+                    }
+                    let result = self
+                        .deps
+                        .tool_deps
+                        .term
+                        .run_to_completion(&cmd, Duration::from_secs(120))
+                        .await;
+                    match result {
+                        Ok(r) => {
+                            let code = r
+                                .exit_code
+                                .map(|c| c.to_string())
+                                .unwrap_or_else(|| "timeout".to_string());
+                            format!("exit {code}
+{}", r.output)
+                        }
+                        Err(e) => format!("error: {}", e.message),
+                    }
+                } else {
+                    "approved by user, continue".to_string()
                 }
-                "user kept the architecture; re-plan within the rules".to_string()
+            }
+            ConflictDecision::Keep => {
+                if conflict.rule_source == "shell" {
+                    "user denied this command".to_string()
+                } else {
+                    // Reject the staged file. Architecture evidence is "path:line";
+                    // protected-path evidence is the raw path.
+                    if let Some(e) = conflict.evidence.first() {
+                        let path = strip_line_suffix(e);
+                        if let Ok(mut ov) = self.deps.tool_deps.overlay.lock() {
+                            let _ = ov.reject(path);
+                        }
+                    }
+                    "user kept the architecture; re-plan within the rules".to_string()
+                }
             }
             ConflictDecision::Discuss => {
                 // Rule 5: "discuss" keeps the loop suspended and shows a chat prompt.
                 self.set_state(SessionState::WaitingForUser, "discussing", 0.5);
-                return Ok((
+                return Ok(Some((
                     "user wants to discuss; nothing proceeds until they reply".to_string(),
                     true,
-                ));
+                )));
             }
         };
         self.set_state(SessionState::Running, "resuming", 0.6);
-        Ok((content, false))
+        Ok(Some((content, false)))
     }
 }
 

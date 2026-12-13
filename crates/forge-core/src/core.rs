@@ -29,6 +29,7 @@ struct ProjectState {
     audit: Arc<Mutex<AuditLog>>,
     runners: Mutex<HashMap<String, Arc<SessionRunner>>>,
     conflicts: Arc<Mutex<HashMap<String, Conflict>>>,
+    approved_commands: Arc<Mutex<std::collections::HashSet<String>>>,
     _watcher: Option<WatcherHandle>,
 }
 
@@ -104,6 +105,7 @@ impl Core {
             audit,
             runners: Mutex::new(HashMap::new()),
             conflicts,
+            approved_commands: Arc::new(Mutex::new(std::collections::HashSet::new())),
             _watcher: watcher,
         };
         let mut guard = self.state.lock().unwrap();
@@ -256,6 +258,7 @@ impl Core {
                 term: self.term.clone(),
                 audit: st.audit.clone(),
                 settings: settings.clone(),
+                approved_commands: st.approved_commands.clone(),
             },
             store: st.store.clone(),
             bus: bus_sender,
