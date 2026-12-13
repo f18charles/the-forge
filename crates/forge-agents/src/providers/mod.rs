@@ -1,9 +1,11 @@
 //! LLM providers: OpenAI-compatible (DeepSeek/OpenAI/Ollama) and Anthropic.
+//! Providers are chosen by data (`ProviderConfig`), never by a closed enum.
 
 pub mod anthropic;
+pub mod diagnostics;
 pub mod openai_compat;
 
-use forge_protocol::{ForgeError, ForgeResult, Provider, ReasoningLevel, Settings};
+use forge_protocol::{ForgeError, ForgeResult, ProviderConfig, ProviderKind, ReasoningLevel};
 use futures::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -65,21 +67,35 @@ pub trait LlmProvider: Send + Sync {
     ) -> ForgeResult<BoxStream<'static, ForgeResult<StreamChunk>>>;
 }
 
-pub fn build_provider(s: &Settings, api_key: Option<String>) -> ForgeResult<Arc<dyn LlmProvider>> {
-    match s.provider {
-        Provider::Anthropic => {
-            let key = api_key.ok_or_else(|| ForgeError::provider("anthropic requires an API key"))?;
-            Ok(Arc::new(AnthropicProvider::new(s.base_url.clone(), key)))
+/// Build a provider from its registry entry. Local providers may omit the key.
+pub fn build_provider(
+    cfg: &ProviderConfig,
+    api_key: Option<String>,
+) -> ForgeResult<Arc<dyn LlmProvider>> {
+    match cfg.kind {
+        ProviderKind::Anthropic => {
+            let key = api_key
+                .filter(|k| !k.is_empty())
+                .ok_or_else(|| ForgeError::provider(format!("{} requires an API key", cfg.name)))?;
+            Ok(Arc::new(AnthropicProvider::new(
+                cfg.base_url.clone(),
+                key,
+                cfg.headers.clone(),
+            )))
         }
-        Provider::Deepseek | Provider::Openai => {
-            let key = api_key.ok_or_else(|| {
-                ForgeError::provider(format!("{:?} requires an API key", s.provider))
-            })?;
-            Ok(Arc::new(OpenAiCompatProvider::new(s.base_url.clone(), key)))
-        }
-        Provider::Ollama => Ok(Arc::new(OpenAiCompatProvider::new(
-            s.base_url.clone(),
+        ProviderKind::OpenAi => Ok(Arc::new(OpenAiCompatProvider::new(
+            cfg.base_url.clone(),
             api_key.unwrap_or_default(),
+            cfg.headers.clone(),
         ))),
     }
+}
+
+/// Shared HTTP client policy: bounded connect, long streaming reads, rustls.
+pub fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
 }

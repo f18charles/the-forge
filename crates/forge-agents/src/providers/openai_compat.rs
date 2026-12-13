@@ -8,16 +8,17 @@ use serde_json::json;
 pub struct OpenAiCompatProvider {
     base_url: String,
     api_key: String,
+    headers: std::collections::BTreeMap<String, String>,
     client: reqwest::Client,
 }
 
 impl OpenAiCompatProvider {
-    pub fn new(base_url: String, api_key: String) -> Self {
-        Self {
-            base_url,
-            api_key,
-            client: reqwest::Client::new(),
-        }
+    pub fn new(
+        base_url: String,
+        api_key: String,
+        headers: std::collections::BTreeMap<String, String>,
+    ) -> Self {
+        Self { base_url, api_key, headers, client: super::http_client() }
     }
 }
 
@@ -46,7 +47,14 @@ impl LlmProvider for OpenAiCompatProvider {
                 obj.insert(key, value);
             }
         }
-        let mut builder = self.client.post(&url).json(&body);
+        let mut builder = self
+            .client
+            .post(&url)
+            .header("Accept", "text/event-stream")
+            .json(&body);
+        for (name, value) in &self.headers {
+            builder = builder.header(name.as_str(), value.as_str());
+        }
         if !self.api_key.is_empty() {
             builder = builder.bearer_auth(&self.api_key);
         }

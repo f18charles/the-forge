@@ -8,6 +8,8 @@ import type {
   FileDiff,
   PendingFile,
   ProcessInfo,
+  ModelInfo,
+  ProviderTestResult,
   Role,
   SessionInfo,
   Settings,
@@ -41,7 +43,9 @@ export interface Bridge {
   termClose(processId: string): Promise<void>;
   getSettings(): Promise<Settings>;
   saveSettings(s: Settings): Promise<Settings>;
-  setApiKey(key: string): Promise<void>;
+  setApiKey(providerId: string, key: string): Promise<Settings>;
+  testProvider(providerId: string, modelId: string): Promise<ProviderTestResult>;
+  listModels(providerId: string): Promise<ModelInfo[]>;
   on(event: string, handler: (payload: any) => void): Promise<() => void>;
 }
 

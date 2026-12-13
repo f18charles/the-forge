@@ -78,7 +78,15 @@ pub struct SaveSettingsArgs { pub settings: Settings }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SetApiKeyArgs { pub key: String }
+pub struct SetApiKeyArgs { pub provider_id: String, pub key: String }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestProviderArgs { pub provider_id: String, pub model_id: String }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListModelsArgs { pub provider_id: String }
 
 /// Snake_case command names, matching the Tauri command names exactly.
 pub const COMMAND_NAMES: &[&str] = &[
@@ -106,4 +114,6 @@ pub const COMMAND_NAMES: &[&str] = &[
     "get_settings",
     "save_settings",
     "set_api_key",
+    "test_provider",
+    "list_models",
 ];

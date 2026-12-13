@@ -8,17 +8,22 @@ use serde_json::json;
 pub struct AnthropicProvider {
     base_url: String,
     api_key: String,
+    headers: std::collections::BTreeMap<String, String>,
     client: reqwest::Client,
 }
 
 impl AnthropicProvider {
-    pub fn new(base_url: String, api_key: String) -> Self {
+    pub fn new(
+        base_url: String,
+        api_key: String,
+        headers: std::collections::BTreeMap<String, String>,
+    ) -> Self {
         let base_url = if base_url.is_empty() {
             "https://api.anthropic.com".to_string()
         } else {
             base_url
         };
-        Self { base_url, api_key, client: reqwest::Client::new() }
+        Self { base_url, api_key, headers, client: super::http_client() }
     }
 }
 
@@ -44,11 +49,16 @@ impl LlmProvider for AnthropicProvider {
         if let Some(system) = system {
             body["system"] = json!(system);
         }
-        let resp = self
+        let mut builder = self
             .client
             .post(&url)
+            .header("Accept", "text/event-stream")
             .header("x-api-key", &self.api_key)
-            .header("anthropic-version", "2023-06-01")
+            .header("anthropic-version", "2023-06-01");
+        for (name, value) in &self.headers {
+            builder = builder.header(name.as_str(), value.as_str());
+        }
+        let resp = builder
             .json(&body)
             .send()
             .await

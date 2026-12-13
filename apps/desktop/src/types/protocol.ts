@@ -13,6 +13,7 @@ export type ProcessState = "running" | "exited" | "failed";
 export type NodeKind = "layer" | "module";
 export type NodeStatus = "unchanged" | "new" | "modified" | "planned";
 export type ReasoningLevel = "off" | "low" | "high" | "max";
+export type ProviderKind = "openai" | "anthropic";
 
 export interface SessionInfo {
   id: string;
@@ -20,6 +21,7 @@ export interface SessionInfo {
   role: Role;
   state: SessionState;
   model: string;
+  provider: string;
   progress: number;
   stepLabel: string;
   startedAt: number;
@@ -160,9 +162,48 @@ export interface ArchGraph {
   edges: ArchEdge[];
 }
 
+export interface ModelRef {
+  provider: string;
+  model: string;
+}
 export interface ModelSettings {
-  architect: string;
-  builder: string;
+  architect: ModelRef;
+  builder: ModelRef;
+}
+export interface ModelInfo {
+  id: string;
+  name: string;
+  contextWindow: number | null;
+  supportsTools: boolean;
+  supportsReasoning: boolean;
+}
+export interface ProviderConfig {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  baseUrl: string;
+  headers: Record<string, string>;
+  models: ModelInfo[];
+  apiKeySet: boolean;
+}
+export type ProviderErrorKind =
+  | "auth"
+  | "modelNotFound"
+  | "rateLimit"
+  | "network"
+  | "tls"
+  | "timeout"
+  | "badRequest"
+  | "server";
+export interface ProviderError {
+  kind: ProviderErrorKind;
+  message: string;
+  hint: string;
+}
+export interface ProviderTestResult {
+  ok: boolean;
+  latencyMs: number;
+  error?: ProviderError;
 }
 export interface ReasoningSettings {
   architect: ReasoningLevel;
@@ -174,9 +215,8 @@ export interface EditorSettings {
   defaultView: "edit" | "changes";
 }
 export interface Settings {
-  provider: "deepseek" | "anthropic" | "openai" | "ollama";
-  baseUrl: string;
-  apiKeySet: boolean;
+  provider: string;
+  providers: ProviderConfig[];
   models: ModelSettings;
   reasoning: ReasoningSettings;
   sessionBudgetUsd: number;
@@ -223,7 +263,9 @@ export type TermInputArgs = { processId: string; data: string };
 export type TermResizeArgs = { processId: string; cols: number; rows: number };
 export type TermCloseArgs = { processId: string };
 export type SaveSettingsArgs = { settings: Settings };
-export type SetApiKeyArgs = { key: string };
+export type SetApiKeyArgs = { providerId: string; key: string };
+export type TestProviderArgs = { providerId: string; modelId: string };
+export type ListModelsArgs = { providerId: string };
 
 // ---- Event payloads ----
 export interface TranscriptAppendedEvent {

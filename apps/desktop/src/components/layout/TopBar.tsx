@@ -58,6 +58,17 @@ export default function TopBar() {
   const [frameless, setFrameless] = useState(false);
   const [maximized, setMaximized] = useState(false);
 
+  const modelOptions = settings.providers.flatMap((p) =>
+    p.models.map((m) => ({
+      value: `${p.id}/${m.id}`,
+      label: `${p.name} · ${m.id}`,
+    })),
+  );
+  const currentModel = `${settings.models.architect.provider}/${settings.models.architect.model}`;
+  if (modelOptions.length > 0 && !modelOptions.some((o) => o.value === currentModel)) {
+    modelOptions.unshift({ value: currentModel, label: currentModel });
+  }
+
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void (async () => {
@@ -112,18 +123,24 @@ export default function TopBar() {
             <span>Model:</span>
             <select
               className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 text-text"
-              value={settings.models.architect}
-              onChange={(e) =>
+              value={currentModel}
+              onChange={(e) => {
+                const [provider, ...rest] = e.target.value.split("/");
+                const model = rest.join("/");
                 saveSettings({
                   ...settings,
-                  models: { ...settings.models, architect: e.target.value },
-                })
-              }
+                  models: {
+                    ...settings.models,
+                    architect: { provider, model },
+                  },
+                });
+              }}
             >
-              <option value="deepseek-v4-pro">deepseek-v4-pro</option>
-              <option value="deepseek-flash">deepseek-flash</option>
-              <option value="claude-opus">claude-opus</option>
-              <option value="claude-sonnet">claude-sonnet</option>
+              {modelOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
             </select>
             <Button variant="danger" size="sm" onClick={stopAll}>
               ■ Stop all

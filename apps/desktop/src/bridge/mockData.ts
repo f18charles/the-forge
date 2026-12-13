@@ -5,6 +5,7 @@ import type {
   FileDiff,
   PendingFile,
   ProcessInfo,
+  ProviderConfig,
   SessionInfo,
   Settings,
   Snapshot,
@@ -68,6 +69,7 @@ export const sessionArchitect: SessionInfo = {
   role: "architect",
   state: "running",
   model: "deepseek-v4-pro",
+  provider: "deepseek",
   progress: 0.6,
   stepLabel: "Step 3 of 4",
   startedAt: now - 72_000,
@@ -78,6 +80,7 @@ export const sessionBackend: SessionInfo = {
   role: "backend",
   state: "queued",
   model: "deepseek-flash",
+  provider: "deepseek",
   progress: 0,
   stepLabel: "Waiting on Architect",
   startedAt: now - 5_000,
@@ -88,6 +91,7 @@ export const sessionTests: SessionInfo = {
   role: "tests",
   state: "idle",
   model: "deepseek-flash",
+  provider: "deepseek",
   progress: 0,
   stepLabel: "",
   startedAt: now - 1_000,
@@ -250,11 +254,49 @@ export const processes: ProcessInfo[] = [
   },
 ];
 
+export const providers: ProviderConfig[] = [
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    kind: "openai",
+    baseUrl: "https://api.deepseek.com",
+    headers: {},
+    models: [
+      {
+        id: "deepseek-flash",
+        name: "DeepSeek Flash",
+        contextWindow: 1_000_000,
+        supportsTools: true,
+        supportsReasoning: true,
+      },
+      {
+        id: "deepseek-v4-pro",
+        name: "DeepSeek V4 Pro",
+        contextWindow: 1_000_000,
+        supportsTools: true,
+        supportsReasoning: true,
+      },
+    ],
+    apiKeySet: true,
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    kind: "anthropic",
+    baseUrl: "https://api.anthropic.com",
+    headers: {},
+    models: [],
+    apiKeySet: false,
+  },
+];
+
 export const settings: Settings = {
   provider: "deepseek",
-  baseUrl: "https://api.deepseek.com",
-  apiKeySet: true,
-  models: { architect: "deepseek-v4-pro", builder: "deepseek-flash" },
+  providers,
+  models: {
+    architect: { provider: "deepseek", model: "deepseek-v4-pro" },
+    builder: { provider: "deepseek", model: "deepseek-flash" },
+  },
   reasoning: { architect: "high", builder: "off" },
   sessionBudgetUsd: 5.0,
   gateMode: "hard",
