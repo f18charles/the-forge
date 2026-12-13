@@ -255,6 +255,7 @@ export const settings: Settings = {
   baseUrl: "https://api.deepseek.com",
   apiKeySet: true,
   models: { architect: "deepseek-v4-pro", builder: "deepseek-flash" },
+  reasoning: { architect: "high", builder: "off" },
   sessionBudgetUsd: 5.0,
   gateMode: "hard",
   rereadContext: true,

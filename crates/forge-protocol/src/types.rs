@@ -169,6 +169,7 @@ pub struct Conflict {
 pub enum TranscriptItem {
     UserMessage { id: String, text: String, ts: i64 },
     AgentMessage { id: String, text: String, ts: i64 },
+    Reasoning { id: String, text: String, ts: i64 },
     ToolCall {
         id: String,
         name: String,
@@ -285,6 +286,38 @@ pub struct ModelSettings {
     pub builder: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ReasoningLevel {
+    #[default]
+    Off,
+    Low,
+    High,
+    Max,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReasoningSettings {
+    pub architect: ReasoningLevel,
+    pub builder: ReasoningLevel,
+}
+
+impl Default for ReasoningSettings {
+    fn default() -> Self {
+        Self { architect: ReasoningLevel::High, builder: ReasoningLevel::Off }
+    }
+}
+
+impl ReasoningSettings {
+    pub fn for_role(&self, role: &Role) -> ReasoningLevel {
+        match role {
+            Role::Architect => self.architect,
+            _ => self.builder,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorSettings {
@@ -352,6 +385,8 @@ pub struct Settings {
     pub base_url: String,
     pub api_key_set: bool,
     pub models: ModelSettings,
+    #[serde(default)]
+    pub reasoning: ReasoningSettings,
     pub session_budget_usd: f64,
     pub gate_mode: GateMode,
     pub reread_context: bool,
@@ -368,6 +403,7 @@ impl Default for Settings {
             base_url: "https://api.deepseek.com".to_string(),
             api_key_set: false,
             models: default_models(),
+            reasoning: ReasoningSettings::default(),
             session_budget_usd: 5.0,
             gate_mode: GateMode::Hard,
             reread_context: true,
@@ -407,6 +443,22 @@ mod settings_tests {
         let s = Settings::default();
         assert_eq!(s.models.architect, "deepseek-v4-pro");
         assert_eq!(s.models.builder, "deepseek-flash");
+    }
+
+    #[test]
+    fn reasoning_defaults_are_per_role() {
+        let s = Settings::default();
+        assert_eq!(s.reasoning.architect, ReasoningLevel::High);
+        assert_eq!(s.reasoning.builder, ReasoningLevel::Off);
+    }
+
+    #[test]
+    fn settings_without_reasoning_field_get_role_defaults() {
+        let mut json = serde_json::to_value(Settings::default()).unwrap();
+        json.as_object_mut().unwrap().remove("reasoning");
+        let s: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(s.reasoning.architect, ReasoningLevel::High);
+        assert_eq!(s.reasoning.builder, ReasoningLevel::Off);
     }
 
     #[test]

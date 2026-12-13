@@ -99,6 +99,7 @@ interface Conflict {
 type TranscriptItem =
   | { type: "userMessage"; id: string; text: string; ts: number }
   | { type: "agentMessage"; id: string; text: string; ts: number }
+  | { type: "reasoning"; id: string; text: string; ts: number }
   | {
       type: "toolCall";
       id: string;
@@ -181,6 +182,11 @@ interface ModelSettings {
   architect: string;
   builder: string;
 }
+type ReasoningLevel = "off" | "low" | "high" | "max";
+interface ReasoningSettings {
+  architect: ReasoningLevel;
+  builder: ReasoningLevel;
+}
 interface EditorSettings {
   fontSize: number;
   wordWrap: boolean;
@@ -191,6 +197,7 @@ interface Settings {
   baseUrl: string;
   apiKeySet: boolean;
   models: ModelSettings;
+  reasoning: ReasoningSettings;
   sessionBudgetUsd: number;
   gateMode: GateMode;
   rereadContext: boolean;

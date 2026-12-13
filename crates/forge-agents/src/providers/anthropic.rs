@@ -274,6 +274,7 @@ mod wire_format_tests {
             content: content.to_string(),
             tool_calls,
             tool_call_id: tool_call_id.map(|s| s.to_string()),
+            reasoning_content: None,
         }
     }
 

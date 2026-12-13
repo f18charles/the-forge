@@ -158,16 +158,19 @@ impl SessionRunner {
         let mut history: Vec<ChatMessage> = self.deps.store.load_history(&sid)?;
         let sys = ChatMessage {
             role: "system".into(),
-            content: system_prompt(role, &bundle),
+            content: system_prompt(role.clone(), &bundle),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            reasoning_content: None,
         };
         let user_msg = ChatMessage {
             role: "user".into(),
             content: user_text.clone(),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            reasoning_content: None,
         };
+        let reasoning_level = self.deps.tool_deps.settings.reasoning.for_role(&role);
         self.deps.store.append_history(&sid, &user_msg)?;
 
         // 4. Loop.
@@ -191,11 +194,13 @@ impl SessionRunner {
                 messages: msgs,
                 tools: specs.clone(),
                 max_tokens: 8192,
+                reasoning: reasoning_level,
             };
 
             let stream = self.deps.provider.stream(req).await?;
             let agent_item_id = Uuid::new_v4().to_string();
             let mut agent_text = String::new();
+            let mut reasoning_text = String::new();
             let mut tool_calls: Vec<crate::providers::ToolCallReq> = Vec::new();
             let mut last_emit = Instant::now();
             let mut pending_emit = String::new();
@@ -219,6 +224,7 @@ impl SessionRunner {
                             last_emit = Instant::now();
                         }
                     }
+                    StreamChunk::Reasoning(t) => reasoning_text.push_str(&t),
                     StreamChunk::ToolCall(tc) => tool_calls.push(tc),
                     StreamChunk::Usage { input, cache_hit, output } => {
                         if let Ok(mut b) = self.deps.budget.lock() {
@@ -255,6 +261,14 @@ impl SessionRunner {
                 }
             }
 
+            if !reasoning_text.trim().is_empty() {
+                self.append_item(TranscriptItem::Reasoning {
+                    id: Uuid::new_v4().to_string(),
+                    text: reasoning_text.clone(),
+                    ts: now_ms(),
+                });
+            }
+
             if agent_text.trim().is_empty() && tool_calls.is_empty() {
                 break;
             }
@@ -272,6 +286,11 @@ impl SessionRunner {
                 content: agent_text.clone(),
                 tool_calls: tool_calls.clone(),
                 tool_call_id: None,
+                reasoning_content: if reasoning_text.is_empty() {
+                    None
+                } else {
+                    Some(reasoning_text.clone())
+                },
             };
             self.deps.store.append_history(&sid, &assistant)?;
             history.push(assistant);
@@ -341,6 +360,7 @@ impl SessionRunner {
                     content,
                     tool_calls: Vec::new(),
                     tool_call_id: Some(tc.id.clone()),
+                    reasoning_content: None,
                 };
                 self.deps.store.append_history(&sid, &tool_msg)?;
                 history.push(tool_msg);

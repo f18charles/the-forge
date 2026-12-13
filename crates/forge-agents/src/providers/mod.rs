@@ -3,7 +3,7 @@
 pub mod anthropic;
 pub mod openai_compat;
 
-use forge_protocol::{ForgeError, ForgeResult, Provider, Settings};
+use forge_protocol::{ForgeError, ForgeResult, Provider, ReasoningLevel, Settings};
 use futures::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -19,6 +19,10 @@ pub struct ChatMessage {
     pub tool_calls: Vec<ToolCallReq>,
     #[serde(default)]
     pub tool_call_id: Option<String>,
+    /// Chain-of-thought returned by thinking models. Must be echoed back on
+    /// later requests that carry tools (DeepSeek returns 400 otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_content: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,11 +45,13 @@ pub struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     pub tools: Vec<ToolSpec>,
     pub max_tokens: u32,
+    pub reasoning: ReasoningLevel,
 }
 
 #[derive(Debug, Clone)]
 pub enum StreamChunk {
     Text(String),
+    Reasoning(String),
     ToolCall(ToolCallReq),
     Usage { input: u64, cache_hit: u64, output: u64 },
     Done,

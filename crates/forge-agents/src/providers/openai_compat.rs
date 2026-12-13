@@ -28,7 +28,7 @@ impl LlmProvider for OpenAiCompatProvider {
         req: ChatRequest,
     ) -> ForgeResult<BoxStream<'static, ForgeResult<StreamChunk>>> {
         let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
-        let body = json!({
+        let mut body = json!({
             "model": req.model,
             "messages": to_openai_messages(&req.messages),
             "tools": req.tools.iter().map(|t| json!({
@@ -39,6 +39,13 @@ impl LlmProvider for OpenAiCompatProvider {
             "stream_options": { "include_usage": true },
             "max_tokens": req.max_tokens,
         });
+        if let (Some(obj), serde_json::Value::Object(extra)) =
+            (body.as_object_mut(), thinking_params(req.reasoning))
+        {
+            for (key, value) in extra {
+                obj.insert(key, value);
+            }
+        }
         let mut builder = self.client.post(&url).json(&body);
         if !self.api_key.is_empty() {
             builder = builder.bearer_auth(&self.api_key);
@@ -119,6 +126,11 @@ impl OpenAiStreamState {
             if let Some(choices) = v.get("choices").and_then(|c| c.as_array()) {
                 for c in choices {
                     if let Some(delta) = c.get("delta") {
+                        if let Some(rc) = delta.get("reasoning_content").and_then(|t| t.as_str()) {
+                            if !rc.is_empty() {
+                                return Some(StreamChunk::Reasoning(rc.to_string()));
+                            }
+                        }
                         if let Some(text) = delta.get("content").and_then(|t| t.as_str()) {
                             if !text.is_empty() {
                                 return Some(StreamChunk::Text(text.to_string()));
@@ -199,26 +211,35 @@ pub fn to_openai_messages(msgs: &[super::ChatMessage]) -> Vec<serde_json::Value>
             let mut obj = Map::new();
             obj.insert("role".to_string(), json!(m.role));
             match m.role.as_str() {
-                "assistant" if !m.tool_calls.is_empty() => {
+                "assistant" => {
                     obj.insert(
                         "content".to_string(),
-                        if m.content.is_empty() { Value::Null } else { json!(m.content) },
+                        if m.content.is_empty() && !m.tool_calls.is_empty() {
+                            Value::Null
+                        } else {
+                            json!(m.content)
+                        },
                     );
-                    obj.insert(
-                        "tool_calls".to_string(),
-                        json!(m
-                            .tool_calls
-                            .iter()
-                            .map(|tc| json!({
-                                "id": tc.id,
-                                "type": "function",
-                                "function": {
-                                    "name": tc.name,
-                                    "arguments": render_arguments(&tc.args)
-                                }
-                            }))
-                            .collect::<Vec<_>>()),
-                    );
+                    if let Some(reasoning) = &m.reasoning_content {
+                        obj.insert("reasoning_content".to_string(), json!(reasoning));
+                    }
+                    if !m.tool_calls.is_empty() {
+                        obj.insert(
+                            "tool_calls".to_string(),
+                            json!(m
+                                .tool_calls
+                                .iter()
+                                .map(|tc| json!({
+                                    "id": tc.id,
+                                    "type": "function",
+                                    "function": {
+                                        "name": tc.name,
+                                        "arguments": render_arguments(&tc.args)
+                                    }
+                                }))
+                                .collect::<Vec<_>>()),
+                        );
+                    }
                 }
                 "tool" => {
                     if let Some(id) = &m.tool_call_id {
@@ -242,6 +263,23 @@ fn render_arguments(args: &serde_json::Value) -> String {
     }
 }
 
+/// Body fields that enable or disable thinking for this request.
+pub fn thinking_params(level: forge_protocol::ReasoningLevel) -> serde_json::Value {
+    use forge_protocol::ReasoningLevel;
+    match level {
+        ReasoningLevel::Off => serde_json::json!({"thinking": {"type": "disabled"}}),
+        ReasoningLevel::Low => {
+            serde_json::json!({"thinking": {"type": "enabled"}, "reasoning_effort": "low"})
+        }
+        ReasoningLevel::High => {
+            serde_json::json!({"thinking": {"type": "enabled"}, "reasoning_effort": "high"})
+        }
+        ReasoningLevel::Max => {
+            serde_json::json!({"thinking": {"type": "enabled"}, "reasoning_effort": "max"})
+        }
+    }
+}
+
 #[cfg(test)]
 mod wire_format_tests {
     use super::*;
@@ -259,6 +297,7 @@ mod wire_format_tests {
             content: content.to_string(),
             tool_calls,
             tool_call_id: tool_call_id.map(|s| s.to_string()),
+            reasoning_content: None,
         }
     }
 
@@ -321,4 +360,47 @@ mod wire_format_tests {
         let out = to_openai_messages(&[msg("user", "hi", vec![], None)]);
         assert_eq!(json!(out), json!([{"role": "user", "content": "hi"}]));
     }
+    #[test]
+    fn reasoning_content_is_echoed_on_assistant_messages() {
+        let mut m = msg("assistant", "done", vec![], None);
+        m.reasoning_content = Some("because".to_string());
+        let out = to_openai_messages(&[m]);
+        assert_eq!(out[0]["reasoning_content"], json!("because"));
+    }
+
+    #[test]
+    fn thinking_params_follow_the_level() {
+        use forge_protocol::ReasoningLevel;
+        assert_eq!(
+            thinking_params(ReasoningLevel::Off),
+            json!({"thinking": {"type": "disabled"}})
+        );
+        for (level, effort) in [
+            (ReasoningLevel::Low, "low"),
+            (ReasoningLevel::High, "high"),
+            (ReasoningLevel::Max, "max"),
+        ] {
+            assert_eq!(
+                thinking_params(level),
+                json!({"thinking": {"type": "enabled"}, "reasoning_effort": effort})
+            );
+        }
+    }
+
+    #[test]
+    fn parses_reasoning_delta() {
+        let mut st = OpenAiStreamState {
+            buf: String::from(
+                "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}
+
+",
+            ),
+            tool_acc: std::collections::BTreeMap::new(),
+        };
+        match st.next_chunk() {
+            Some(StreamChunk::Reasoning(t)) => assert_eq!(t, "think"),
+            other => panic!("expected reasoning chunk, got {other:?}"),
+        }
+    }
+
 }

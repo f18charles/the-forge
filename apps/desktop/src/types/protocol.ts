@@ -12,6 +12,7 @@ export type ErrorSource = "agent" | "terminal" | "core";
 export type ProcessState = "running" | "exited" | "failed";
 export type NodeKind = "layer" | "module";
 export type NodeStatus = "unchanged" | "new" | "modified" | "planned";
+export type ReasoningLevel = "off" | "low" | "high" | "max";
 
 export interface SessionInfo {
   id: string;
@@ -81,6 +82,7 @@ export interface Conflict {
 export type TranscriptItem =
   | { type: "userMessage"; id: string; text: string; ts: number }
   | { type: "agentMessage"; id: string; text: string; ts: number }
+  | { type: "reasoning"; id: string; text: string; ts: number }
   | {
       type: "toolCall";
       id: string;
@@ -162,6 +164,10 @@ export interface ModelSettings {
   architect: string;
   builder: string;
 }
+export interface ReasoningSettings {
+  architect: ReasoningLevel;
+  builder: ReasoningLevel;
+}
 export interface EditorSettings {
   fontSize: number;
   wordWrap: boolean;
@@ -172,6 +178,7 @@ export interface Settings {
   baseUrl: string;
   apiKeySet: boolean;
   models: ModelSettings;
+  reasoning: ReasoningSettings;
   sessionBudgetUsd: number;
   gateMode: GateMode;
   rereadContext: boolean;

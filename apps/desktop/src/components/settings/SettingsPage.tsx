@@ -130,6 +130,44 @@ export default function SettingsPage() {
             <option value="deepseek-v4-pro" />
             <option value="deepseek-flash" />
           </datalist>
+          <SettingRow label="Architect reasoning" hint="Thinking effort for planning runs">
+            <select
+              className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1"
+              value={draft.reasoning.architect}
+              onChange={(e) =>
+                update({
+                  reasoning: {
+                    ...draft.reasoning,
+                    architect: e.target.value as Settings["reasoning"]["architect"],
+                  },
+                })
+              }
+            >
+              <option value="off">Off</option>
+              <option value="low">Low</option>
+              <option value="high">High</option>
+              <option value="max">Max</option>
+            </select>
+          </SettingRow>
+          <SettingRow label="Builder reasoning" hint="Thinking effort for code and tests">
+            <select
+              className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1"
+              value={draft.reasoning.builder}
+              onChange={(e) =>
+                update({
+                  reasoning: {
+                    ...draft.reasoning,
+                    builder: e.target.value as Settings["reasoning"]["builder"],
+                  },
+                })
+              }
+            >
+              <option value="off">Off</option>
+              <option value="low">Low</option>
+              <option value="high">High</option>
+              <option value="max">Max</option>
+            </select>
+          </SettingRow>
           <SettingRow label="Session budget" hint="Agents pause when spend reaches this">
             <input
               type="number"

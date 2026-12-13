@@ -92,6 +92,7 @@ const emptySettings: Settings = {
   baseUrl: "https://api.deepseek.com",
   apiKeySet: false,
   models: { architect: "deepseek-v4-pro", builder: "deepseek-flash" },
+  reasoning: { architect: "high", builder: "off" },
   sessionBudgetUsd: 5,
   gateMode: "hard",
   rereadContext: true,

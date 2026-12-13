@@ -116,6 +116,13 @@ export default function TranscriptItemView({ item }: { item: TranscriptItem }) {
           <div className="text-[#bdbdbd]">{renderMarkdown(item.text)}</div>
         </div>
       );
+    case "reasoning":
+      return (
+        <details className="bg-card/60 border border-line rounded-lg px-3 py-2 text-[12px] text-muted">
+          <summary className="cursor-pointer select-none text-faint">Thinking…</summary>
+          <div className="whitespace-pre-wrap mt-2 font-mono text-[11px]">{item.text}</div>
+        </details>
+      );
     case "toolCall":
       return (
         <div className="bg-card border border-line rounded-lg px-3 py-2 font-mono text-[12px] text-muted flex items-center">
