@@ -42,7 +42,14 @@ impl Budget {
             input_tokens: self.input_tokens,
             output_tokens: self.output_tokens,
             cost_usd: self.spent_usd,
+            estimated: false,
         }
+    }
+
+    /// Charge an estimate when the provider omitted usage.
+    pub fn add_estimated(&mut self, model: &str, input: u64, output: u64) -> UsageInfo {
+        let usage = self.add(model, input, 0, output);
+        UsageInfo { estimated: true, ..usage }
     }
 
     pub fn exceeded(&self) -> bool {
@@ -53,6 +60,23 @@ impl Budget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estimated_usage_is_marked_and_charged() {
+        let mut b = Budget::new(5.0);
+        let u = b.add_estimated("deepseek-flash", 1000, 500);
+        assert!(u.estimated);
+        assert!(u.cost_usd > 0.0);
+        assert_eq!(u.input_tokens, 1000);
+        assert_eq!(u.output_tokens, 500);
+    }
+
+    #[test]
+    fn reported_usage_is_not_marked() {
+        let mut b = Budget::new(5.0);
+        let u = b.add("deepseek-flash", 10, 0, 10);
+        assert!(!u.estimated);
+    }
 
     #[test]
     fn accepted_deepseek_ids_are_priced() {

@@ -129,6 +129,7 @@ export interface UsageInfo {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
+  estimated: boolean;
 }
 export interface GitInfo {
   branch: string;

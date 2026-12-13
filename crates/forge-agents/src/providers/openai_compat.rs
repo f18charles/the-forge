@@ -4,6 +4,10 @@ use forge_protocol::{ForgeError, ForgeResult};
 use futures::stream::BoxStream;
 use futures::StreamExt;
 use serde_json::json;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// One initial request plus up to three retries.
+const MAX_ATTEMPTS: u32 = 4;
 
 pub struct OpenAiCompatProvider {
     base_url: String,
@@ -20,6 +24,78 @@ impl OpenAiCompatProvider {
     ) -> Self {
         Self { base_url, api_key, headers, client: super::http_client() }
     }
+
+    /// Retry network errors, 429 and 5xx with backoff; honor `Retry-After`.
+    /// Other 4xx are returned immediately.
+    async fn send_with_retry(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+    ) -> ForgeResult<reqwest::Response> {
+        let mut attempt = 0u32;
+        loop {
+            let mut builder = self
+                .client
+                .post(url)
+                .header("Accept", "text/event-stream")
+                .json(body);
+            for (name, value) in &self.headers {
+                builder = builder.header(name.as_str(), value.as_str());
+            }
+            if !self.api_key.is_empty() {
+                builder = builder.bearer_auth(&self.api_key);
+            }
+            match builder.send().await {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if status.is_success() {
+                        return Ok(resp);
+                    }
+                    let retryable = status.as_u16() == 429 || status.is_server_error();
+                    if retryable && attempt + 1 < MAX_ATTEMPTS {
+                        let wait = retry_after(&resp).unwrap_or_else(|| backoff(attempt));
+                        attempt += 1;
+                        tokio::time::sleep(wait).await;
+                        continue;
+                    }
+                    let text = resp.text().await.unwrap_or_default();
+                    // Never include the key in the error.
+                    let excerpt: String = text.chars().take(300).collect();
+                    return Err(ForgeError::provider(format!("HTTP {status}: {excerpt}")));
+                }
+                Err(e) => {
+                    let retryable = e.is_timeout() || e.is_connect() || e.is_request();
+                    if retryable && attempt + 1 < MAX_ATTEMPTS {
+                        attempt += 1;
+                        tokio::time::sleep(backoff(attempt)).await;
+                        continue;
+                    }
+                    return Err(ForgeError::provider(format!("request failed: {e}")));
+                }
+            }
+        }
+    }
+}
+
+fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
+    let secs = resp
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    Some(Duration::from_secs(secs.min(60)))
+}
+
+fn backoff(attempt: u32) -> Duration {
+    let base = 500u64.saturating_mul(1u64 << attempt.min(5));
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    Duration::from_millis(base + nanos % 250)
 }
 
 #[async_trait]
@@ -47,53 +123,25 @@ impl LlmProvider for OpenAiCompatProvider {
                 obj.insert(key, value);
             }
         }
-        let mut builder = self
-            .client
-            .post(&url)
-            .header("Accept", "text/event-stream")
-            .json(&body);
-        for (name, value) in &self.headers {
-            builder = builder.header(name.as_str(), value.as_str());
-        }
-        if !self.api_key.is_empty() {
-            builder = builder.bearer_auth(&self.api_key);
-        }
-        let resp = builder
-            .send()
-            .await
-            .map_err(|e| ForgeError::provider(format!("request failed: {e}")))?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            // Never include the key in the error.
-            let excerpt: String = body.chars().take(300).collect();
-            return Err(ForgeError::provider(format!("HTTP {status}: {excerpt}")));
-        }
-        // Accumulators for tool calls by index.
-        let state = OpenAiStreamState {
-            buf: String::new(),
-            tool_acc: std::collections::BTreeMap::new(),
-        };
+        let resp = self.send_with_retry(&url, &body).await?;
         let byte_stream = resp.bytes_stream();
+        let state = OpenAiStreamState::default();
         let s = futures::stream::unfold(
             (byte_stream, state),
             |(mut bs, mut st)| async move {
                 loop {
-                    // Try to produce a chunk from the buffer first.
                     if let Some(chunk) = st.next_chunk() {
-                        return Some((Ok(chunk), (bs, st)));
+                        return Some((chunk, (bs, st)));
                     }
                     match bs.next().await {
-                        Some(Ok(bytes)) => {
-                            st.buf.push_str(&String::from_utf8_lossy(&bytes));
-                        }
+                        Some(Ok(bytes)) => st.buf.push_str(&String::from_utf8_lossy(&bytes)),
                         Some(Err(e)) => {
                             return Some((Err(ForgeError::provider(format!("stream: {e}"))), (bs, st)))
                         }
                         None => {
-                            // Flush any pending tool calls.
-                            if let Some(tc) = st.flush_tool() {
-                                return Some((Ok(tc), (bs, st)));
+                            st.ended = true;
+                            if let Some(chunk) = st.next_chunk() {
+                                return Some((chunk, (bs, st)));
                             }
                             return None;
                         }
@@ -105,27 +153,33 @@ impl LlmProvider for OpenAiCompatProvider {
     }
 }
 
+#[derive(Default)]
 struct OpenAiStreamState {
     buf: String,
     tool_acc: std::collections::BTreeMap<usize, ToolCallReq>,
+    ended: bool,
+    done_sent: bool,
 }
 
 impl OpenAiStreamState {
-    fn next_chunk(&mut self) -> Option<StreamChunk> {
+    fn next_chunk(&mut self) -> Option<ForgeResult<StreamChunk>> {
         loop {
-            let nl = self.buf.find('\n')?;
+            let Some(nl) = self.buf.find('\n') else {
+                return if self.ended { self.finish() } else { None };
+            };
             let line = self.buf[..nl].to_string();
             self.buf.drain(..=nl);
-            let line = line.trim();
-            if line.is_empty() {
+            let line = line.trim_end_matches('\r').trim();
+            if line.is_empty() || line.starts_with(':') {
                 continue;
             }
-            if !line.starts_with("data:") {
-                continue;
-            }
-            let data = line["data:".len()..].trim();
+            let data = match line.strip_prefix("data:") {
+                Some(d) => d.trim(),
+                None => continue,
+            };
             if data == "[DONE]" {
-                return Some(StreamChunk::Done);
+                self.ended = true;
+                return self.finish();
             }
             let v: serde_json::Value = match serde_json::from_str(data) {
                 Ok(v) => v,
@@ -136,12 +190,12 @@ impl OpenAiStreamState {
                     if let Some(delta) = c.get("delta") {
                         if let Some(rc) = delta.get("reasoning_content").and_then(|t| t.as_str()) {
                             if !rc.is_empty() {
-                                return Some(StreamChunk::Reasoning(rc.to_string()));
+                                return Some(Ok(StreamChunk::Reasoning(rc.to_string())));
                             }
                         }
                         if let Some(text) = delta.get("content").and_then(|t| t.as_str()) {
                             if !text.is_empty() {
-                                return Some(StreamChunk::Text(text.to_string()));
+                                return Some(Ok(StreamChunk::Text(text.to_string())));
                             }
                         }
                         if let Some(tcs) = delta.get("tool_calls").and_then(|t| t.as_array()) {
@@ -175,9 +229,14 @@ impl OpenAiStreamState {
                         }
                     }
                     if let Some(fr) = c.get("finish_reason").and_then(|f| f.as_str()) {
+                        if fr == "length" {
+                            return Some(Err(ForgeError::provider(
+                                "finish_reason: length — the reply hit max_tokens; raise the limit or shorten the task",
+                            )));
+                        }
                         if fr != "null" && !fr.is_empty() {
                             if let Some(tc) = self.flush_tool() {
-                                return Some(tc);
+                                return Some(Ok(tc));
                             }
                         }
                     }
@@ -190,15 +249,26 @@ impl OpenAiStreamState {
                     .get("prompt_cache_hit_tokens")
                     .and_then(|x| x.as_u64())
                     .unwrap_or(0);
-                return Some(StreamChunk::Usage { input, cache_hit, output });
+                return Some(Ok(StreamChunk::Usage { input, cache_hit, output }));
             }
         }
+    }
+
+    /// Flush every pending tool call, then emit `Done` exactly once.
+    fn finish(&mut self) -> Option<ForgeResult<StreamChunk>> {
+        if let Some(tc) = self.flush_tool() {
+            return Some(Ok(tc));
+        }
+        if !self.done_sent {
+            self.done_sent = true;
+            return Some(Ok(StreamChunk::Done));
+        }
+        None
     }
 
     fn flush_tool(&mut self) -> Option<StreamChunk> {
         let idx = *self.tool_acc.keys().next()?;
         let mut tc = self.tool_acc.remove(&idx)?;
-        // Normalize args: string -> JSON.
         if let serde_json::Value::String(s) = &tc.args {
             if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(s) {
                 tc.args = parsed;
@@ -209,6 +279,7 @@ impl OpenAiStreamState {
         Some(StreamChunk::ToolCall(tc))
     }
 }
+
 /// Convert internal messages to the exact OpenAI chat-completion wire format:
 /// assistant tool calls as `{id, type:"function", function:{name, arguments}}`,
 /// tool results as `role:"tool"`, and no empty `tool_calls` arrays.
@@ -395,19 +466,79 @@ mod wire_format_tests {
         }
     }
 
+    fn state_with(buf: &str) -> OpenAiStreamState {
+        OpenAiStreamState { buf: buf.to_string(), ..Default::default() }
+    }
+
     #[test]
     fn parses_reasoning_delta() {
-        let mut st = OpenAiStreamState {
-            buf: String::from(
-                "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}
-
-",
-            ),
-            tool_acc: std::collections::BTreeMap::new(),
-        };
+        let mut st = state_with(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n",
+        );
         match st.next_chunk() {
-            Some(StreamChunk::Reasoning(t)) => assert_eq!(t, "think"),
+            Some(Ok(StreamChunk::Reasoning(t))) => assert_eq!(t, "think"),
             other => panic!("expected reasoning chunk, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn crlf_and_comments_are_tolerated() {
+        let mut st = state_with(
+            ": keep-alive\r\ndata:{\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\r\n\r\n",
+        );
+        match st.next_chunk() {
+            Some(Ok(StreamChunk::Text(t))) => assert_eq!(t, "hi"),
+            other => panic!("expected text chunk, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn finish_flushes_every_pending_tool_call() {
+        let mut st = state_with(concat!(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"one\",\"arguments\":\"{}\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"b\",\"function\":{\"name\":\"two\",\"arguments\":\"{}\"}}]}}]}\n\n",
+            "data: [DONE]\n\n"
+        ));
+        let mut tools = Vec::new();
+        let mut done = false;
+        while let Some(chunk) = st.next_chunk() {
+            match chunk.unwrap() {
+                StreamChunk::ToolCall(t) => tools.push(t.name),
+                StreamChunk::Done => {
+                    done = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(tools, ["one", "two"]);
+        assert!(done);
+        assert!(st.next_chunk().is_none(), "stream must end after Done");
+    }
+
+    #[test]
+    fn length_finish_reason_is_an_error() {
+        let mut st = state_with("data: {\"choices\":[{\"finish_reason\":\"length\"}]}\n\n");
+        match st.next_chunk() {
+            Some(Err(e)) => assert!(e.message.contains("max_tokens")),
+            other => panic!("expected length error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn backoff_grows_with_attempts() {
+        assert!(backoff(0) >= Duration::from_millis(500));
+        assert!(backoff(3) >= Duration::from_millis(4000));
+    }
+
+    #[test]
+    fn events_split_across_chunks_are_reassembled() {
+        let mut st = state_with("data: {\"choices\":[{\"delta\":{\"cont");
+        assert!(st.next_chunk().is_none(), "partial line must wait");
+        st.buf.push_str("ent\":\"hi\"}}]}\n\n");
+        match st.next_chunk() {
+            Some(Ok(StreamChunk::Text(t))) => assert_eq!(t, "hi"),
+            other => panic!("expected text chunk, got {other:?}"),
         }
     }
 

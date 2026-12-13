@@ -341,7 +341,7 @@ export function initialSnapshot(): Snapshot {
         ts: now - 35_000,
       },
     ],
-    usage: { inputTokens: 14_200, outputTokens: 4_200, costUsd: 0.21 },
+    usage: { inputTokens: 14_200, outputTokens: 4_200, costUsd: 0.21, estimated: false },
     context: contextStatus,
     settings,
     arch,

@@ -191,6 +191,7 @@ impl SessionRunner {
             msgs.push(sys.clone());
             msgs.extend(history.clone());
             msgs.push(user_msg.clone());
+            let input_chars: usize = msgs.iter().map(|m| m.content.chars().count()).sum();
 
             let req = ChatRequest {
                 model: self.session.lock().map(|s| s.model.clone()).unwrap_or_default(),
@@ -211,6 +212,9 @@ impl SessionRunner {
             let mut stream = stream;
 
             while let Some(chunk) = stream.next().await {
+                if self.cancelled.load(Ordering::Relaxed) {
+                    break;
+                }
                 let chunk = chunk?;
                 match chunk {
                     StreamChunk::Text(t) => {
@@ -248,6 +252,27 @@ impl SessionRunner {
                     item_id: agent_item_id.clone(),
                     text: pending_emit,
                 }));
+            }
+            if self.cancelled.load(Ordering::Relaxed) {
+                self.set_state(SessionState::Idle, "cancelled", 1.0);
+                return Ok(());
+            }
+            if usage.is_none() {
+                // Provider omitted usage: estimate from text length.
+                let output_chars =
+                    agent_text.chars().count() + reasoning_text.chars().count();
+                if let Ok(mut b) = self.deps.budget.lock() {
+                    let model = self
+                        .session
+                        .lock()
+                        .map(|s| s.model.clone())
+                        .unwrap_or_default();
+                    usage = Some(b.add_estimated(
+                        &model,
+                        (input_chars / 4) as u64,
+                        (output_chars / 4) as u64,
+                    ));
+                }
             }
             if let Some(u) = usage.clone() {
                 let _ = self.deps.bus.send(CoreEvent::UsageUpdated(u));

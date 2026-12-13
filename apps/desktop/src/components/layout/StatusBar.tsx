@@ -84,6 +84,7 @@ export default function StatusBar() {
         <span className="px-[10px]">{model}</span>
         <span className="px-[10px]">
           {formatTokens(usage.inputTokens + usage.outputTokens)} tok ·{" "}
+          {usage.estimated ? "~" : ""}
           {formatCost(usage.costUsd)}
         </span>
         <Item onClick={() => setMainTab("settings")} className="pr-3">

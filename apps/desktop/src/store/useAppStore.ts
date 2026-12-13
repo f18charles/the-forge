@@ -123,7 +123,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   conflicts: [],
   processes: [],
   errors: [],
-  usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+  usage: { inputTokens: 0, outputTokens: 0, costUsd: 0, estimated: false },
   context: initialEmptyContext,
   settings: emptySettings,
   arch: { nodes: [], edges: [] },
