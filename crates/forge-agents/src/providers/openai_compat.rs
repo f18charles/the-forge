@@ -30,7 +30,7 @@ impl LlmProvider for OpenAiCompatProvider {
         let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
         let body = json!({
             "model": req.model,
-            "messages": req.messages,
+            "messages": to_openai_messages(&req.messages),
             "tools": req.tools.iter().map(|t| json!({
                 "type": "function",
                 "function": { "name": t.name, "description": t.description, "parameters": t.schema }
@@ -187,5 +187,138 @@ impl OpenAiStreamState {
             }
         }
         Some(StreamChunk::ToolCall(tc))
+    }
+}
+/// Convert internal messages to the exact OpenAI chat-completion wire format:
+/// assistant tool calls as `{id, type:"function", function:{name, arguments}}`,
+/// tool results as `role:"tool"`, and no empty `tool_calls` arrays.
+pub fn to_openai_messages(msgs: &[super::ChatMessage]) -> Vec<serde_json::Value> {
+    use serde_json::{json, Map, Value};
+    msgs.iter()
+        .map(|m| {
+            let mut obj = Map::new();
+            obj.insert("role".to_string(), json!(m.role));
+            match m.role.as_str() {
+                "assistant" if !m.tool_calls.is_empty() => {
+                    obj.insert(
+                        "content".to_string(),
+                        if m.content.is_empty() { Value::Null } else { json!(m.content) },
+                    );
+                    obj.insert(
+                        "tool_calls".to_string(),
+                        json!(m
+                            .tool_calls
+                            .iter()
+                            .map(|tc| json!({
+                                "id": tc.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tc.name,
+                                    "arguments": render_arguments(&tc.args)
+                                }
+                            }))
+                            .collect::<Vec<_>>()),
+                    );
+                }
+                "tool" => {
+                    if let Some(id) = &m.tool_call_id {
+                        obj.insert("tool_call_id".to_string(), json!(id));
+                    }
+                    obj.insert("content".to_string(), json!(m.content));
+                }
+                _ => {
+                    obj.insert("content".to_string(), json!(m.content));
+                }
+            }
+            Value::Object(obj)
+        })
+        .collect()
+}
+
+fn render_arguments(args: &serde_json::Value) -> String {
+    match args {
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod wire_format_tests {
+    use super::*;
+    use crate::providers::{ChatMessage, ToolCallReq};
+    use serde_json::json;
+
+    fn msg(
+        role: &str,
+        content: &str,
+        tool_calls: Vec<ToolCallReq>,
+        tool_call_id: Option<&str>,
+    ) -> ChatMessage {
+        ChatMessage {
+            role: role.to_string(),
+            content: content.to_string(),
+            tool_calls,
+            tool_call_id: tool_call_id.map(|s| s.to_string()),
+        }
+    }
+
+    fn history() -> Vec<ChatMessage> {
+        vec![
+            msg("system", "You are Forge", vec![], None),
+            msg("user", "hi", vec![], None),
+            msg(
+                "assistant",
+                "",
+                vec![ToolCallReq {
+                    id: "call_1".into(),
+                    name: "read_file".into(),
+                    args: json!({"path": "a.ts"}),
+                }],
+                None,
+            ),
+            msg("tool", "file body", vec![], Some("call_1")),
+            msg("assistant", "done", vec![], None),
+        ]
+    }
+
+    #[test]
+    fn golden_openai_wire_format() {
+        let out = to_openai_messages(&history());
+        assert_eq!(
+            json!(out),
+            json!([
+                {"role": "system", "content": "You are Forge"},
+                {"role": "user", "content": "hi"},
+                {
+                    "role": "assistant",
+                    "content": null,
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": "{\"path\":\"a.ts\"}"}
+                    }]
+                },
+                {"role": "tool", "tool_call_id": "call_1", "content": "file body"},
+                {"role": "assistant", "content": "done"}
+            ])
+        );
+    }
+
+    #[test]
+    fn assistant_keeps_text_alongside_tool_calls() {
+        let out = to_openai_messages(&[msg(
+            "assistant",
+            "let me look",
+            vec![ToolCallReq { id: "c".into(), name: "n".into(), args: json!({}) }],
+            None,
+        )]);
+        assert_eq!(out[0]["content"], json!("let me look"));
+        assert_eq!(out[0]["tool_calls"][0]["function"]["arguments"], json!("{}"));
+    }
+
+    #[test]
+    fn plain_messages_have_no_tool_keys() {
+        let out = to_openai_messages(&[msg("user", "hi", vec![], None)]);
+        assert_eq!(json!(out), json!([{"role": "user", "content": "hi"}]));
     }
 }
