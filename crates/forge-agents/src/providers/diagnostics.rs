@@ -66,7 +66,8 @@ fn excerpt(body: &str) -> String {
 pub fn classify_message(message: &str) -> Option<ProviderError> {
     if let Some(rest) = message.strip_prefix("HTTP ") {
         let (status, body) = rest.split_once(':')?;
-        let status: u16 = status.trim().parse().ok()?;
+        let token = status.split_whitespace().next()?;
+        let status: u16 = token.trim().parse().ok()?;
         return Some(classify(status, body.trim_start()));
     }
     if message.starts_with("request failed") || message.starts_with("stream:") {
