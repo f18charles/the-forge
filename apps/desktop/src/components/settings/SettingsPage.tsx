@@ -127,7 +127,7 @@ export default function SettingsPage() {
             />
           </SettingRow>
           <datalist id="model-suggestions">
-            <option value="deepseek-pro" />
+            <option value="deepseek-v4-pro" />
             <option value="deepseek-flash" />
           </datalist>
           <SettingRow label="Session budget" hint="Agents pause when spend reaches this">

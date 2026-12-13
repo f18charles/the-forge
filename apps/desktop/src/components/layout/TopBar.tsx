@@ -120,7 +120,7 @@ export default function TopBar() {
                 })
               }
             >
-              <option value="deepseek-pro">deepseek-pro</option>
+              <option value="deepseek-v4-pro">deepseek-v4-pro</option>
               <option value="deepseek-flash">deepseek-flash</option>
               <option value="claude-opus">claude-opus</option>
               <option value="claude-sonnet">claude-sonnet</option>

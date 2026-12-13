@@ -11,7 +11,7 @@ pub struct Price {
 pub fn price_for(model: &str) -> Price {
     match model {
         "deepseek-flash" => Price { input_miss: 0.30, input_hit: 0.006, output: 1.20 },
-        "deepseek-pro" => Price { input_miss: 1.32, input_hit: 0.044, output: 3.96 },
+        "deepseek-v4-pro" => Price { input_miss: 1.32, input_hit: 0.044, output: 3.96 },
         _ => Price { input_miss: 0.0, input_hit: 0.0, output: 0.0 },
     }
 }
@@ -47,5 +47,19 @@ impl Budget {
 
     pub fn exceeded(&self) -> bool {
         self.limit_usd > 0.0 && self.spent_usd >= self.limit_usd
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepted_deepseek_ids_are_priced() {
+        for model in ["deepseek-flash", "deepseek-v4-pro"] {
+            let p = price_for(model);
+            assert!(p.input_miss > 0.0, "{model} input price missing");
+            assert!(p.output > 0.0, "{model} output price missing");
+        }
     }
 }

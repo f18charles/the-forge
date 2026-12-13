@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 fn default_models() -> ModelSettings {
     ModelSettings {
-        architect: "deepseek-pro".to_string(),
+        architect: "deepseek-v4-pro".to_string(),
         builder: "deepseek-flash".to_string(),
     }
 }
@@ -401,6 +401,13 @@ pub struct Snapshot {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn default_models_use_accepted_deepseek_ids() {
+        let s = Settings::default();
+        assert_eq!(s.models.architect, "deepseek-v4-pro");
+        assert_eq!(s.models.builder, "deepseek-flash");
+    }
 
     #[test]
     fn provider_and_theme_keep_their_json_names() {
