@@ -182,3 +182,67 @@ pnpm dev
 pnpm ui
 pnpm build          # NSIS installer under target\release\bundle\nsis
 ```
+
+---
+
+# Design v2 and remaining fixes (spec 07)
+
+Branch `integration/forge-build`. Applies the approved v2 design and closes the open
+engineering items in priority order.
+
+## UI (Part A)
+
+- **Line endings:** `.gitattributes` with `* text=auto eol=lf` and binary rules for images.
+- **Top bar / menus:** `MenuBar.tsx` + `Menu.tsx` implement File, Edit, View, Agent and Help.
+  Menus open on click, switch on hover, close on Escape or an outside click. File has open
+  project and settings; Edit uses `document.execCommand` and disables unavailable commands;
+  View switches tabs and the terminal; Agent creates a session, stops all, and shows the audit
+  log path; Help shows About and Keyboard shortcuts modals. The project name moved to the window
+  title (`{projectName} — Forge`). The branch lives only in the status bar.
+- **Frameless window:** `decorations: false`, custom minimize/maximize/close controls behind
+  `isDecorated()`, a drag spacer with double-click maximize, and `ResizeHandles.tsx` with eight
+  resize hit areas. `FORGE_NATIVE_FRAME=1` turns the native frame back on. New window permissions
+  are listed in `capabilities/default.json`.
+- **File View modes:** modified files open in Changes and remember the Edit/Changes choice per
+  file; new files show a green `NEW FILE` pill, green line wash and gutter bar; deleted files show
+  `DELETED`, a red wash and read-only content; plain files show no toggle and no stats. Kind comes
+  from `lib/fileKind.ts` and `selectFileKind`. The settings label is now
+  “Open modified files in”.
+- **Runtime fixes found by the screenshot pass:** `EditorPane` declared a hook after an early
+  return, which crashed on first open; hooks are now unconditional. The center column and main tab
+  area lacked `min-h-0`, which pushed the terminal drawer off screen.
+- **Screenshots:** `docs/screenshots/agents.png`, `files-modified.png`, `files-new.png`,
+  `architecture.png`, `settings.png`, `terminal.png` at 1440×900, captured from the running mock
+  UI through headless Chrome.
+
+## Engineering items (Part B)
+
+- **B1 stop:** `SessionRunner::cancel` notifies a `Notify`; the conflict wait is a `select!`
+  against it. Stopping rejects the offending file, marks the conflict `kept`, emits
+  `conflictUpdated`, audits `conflictResolved` with `{decision:"keep",reason:"stopped"}`, and
+  leaves the session idle. Tests: stop while suspended, stop an idle session.
+- **B2 shell approval:** an approved shell command runs through
+  `TermManager::run_to_completion` (120 s, 64 KB tail) and the output is the tool result; the
+  command is recorded in `approved_commands` so it is never asked twice. Keep returns
+  “user denied this command” and runs nothing. Tests cover run, no re-approval and denial.
+- **B3 CI:** matrix Ubuntu + Windows, Rust stable, Node 20, pnpm 12, Linux Tauri deps with
+  `patchelf`, tests, clippy, UI build, UI tests, platform bundles and artifact upload.
+- **B5 minors:** gate `status()` and `pass()` token counts now share the same formatting and a
+  test asserts equality; `provider` and `theme` are Rust enums that serialize to the same JSON and
+  fall back to defaults for unknown values; the terminal bus keeps a 200 KB ring buffer per
+  process and replays it into a newly mounted xterm; the Accept button shows
+  “Loading diff…” until the reviewed diff is loaded.
+
+## Not verified
+
+- **Ubuntu runtime** (B3.2): no Ubuntu or WSL desktop is available in this environment. The CI
+  workflow builds and tests on `ubuntu-latest`; frameless dragging, resizing and maximize on
+  Linux still need a manual pass. If they misbehave, run with `FORGE_NATIVE_FRAME=1`.
+- **Windows frameless behaviour** (drag, snap, resize from every edge): not exercised by hand in
+  this headless session. The code paths compile and the controls are gated on `isDecorated()`.
+- **Real end-to-end run** (B4): no DeepSeek API key is available here, so the throwaway-project
+  run was not performed and there are no real token or cost numbers to report. The mocked flow,
+  the trust-rule tests and the packaged build are the available evidence.
+- **A4 mock behaviours:** checked in code (session create activates, Enter/Shift+Enter, Ctrl+`,
+  context item opens Architecture, Settings → Context files opens Architecture) and partially in
+  the headless screenshot pass. Not exercised by hand.
