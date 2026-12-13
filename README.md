@@ -17,6 +17,15 @@ Every action is appended to a tamper-evident, hash-chained audit log.
 - Tauri system deps on Ubuntu:
   `sudo apt install libwebkit2gtk-4.1-dev build-essential libssl-dev libayatana-appindicator3-dev librsvg2-dev`
 
+## Frameless window
+
+The main window is frameless (`decorations: false`) with custom controls and resize handles.
+If the native frame is preferred on a platform, start the app with:
+
+```bash
+FORGE_NATIVE_FRAME=1 pnpm dev
+```
+
 ## Run
 
 ```bash
