@@ -36,6 +36,7 @@ export default function TerminalDrawer() {
     term.current = instance;
     fit.current = addon;
 
+    terminalBus.replay(active.id, (data) => instance.write(data));
     const offOutput = terminalBus.on(active.id, (data) => instance.write(data));
     const offInput = instance.onData((data) => {
       void getBridge()

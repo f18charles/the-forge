@@ -4,6 +4,8 @@ import { useAppStore } from "./useAppStore";
 
 type Handler = (data: string) => void;
 const terminalHandlers = new Map<string, Set<Handler>>();
+const terminalBuffers = new Map<string, string>();
+const SCROLLBACK_LIMIT = 200 * 1024;
 
 export const terminalBus = {
   on(processId: string, cb: Handler): () => void {
@@ -16,8 +18,22 @@ export const terminalBus = {
     return () => set!.delete(cb);
   },
   emit(processId: string, data: string) {
+    const prev = terminalBuffers.get(processId) ?? "";
+    const next = prev + data;
+    terminalBuffers.set(
+      processId,
+      next.length > SCROLLBACK_LIMIT ? next.slice(next.length - SCROLLBACK_LIMIT) : next,
+    );
     const set = terminalHandlers.get(processId);
     if (set) for (const cb of set) cb(data);
+  },
+  /** Write the buffered scrollback into a freshly mounted terminal. */
+  replay(processId: string, cb: Handler) {
+    const buf = terminalBuffers.get(processId);
+    if (buf) cb(buf);
+  },
+  clear(processId: string) {
+    terminalBuffers.delete(processId);
   },
 };
 
