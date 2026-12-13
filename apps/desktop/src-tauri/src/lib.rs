@@ -4,7 +4,6 @@ mod state;
 
 use forge_core::Core;
 use state::AppState;
-use std::sync::Arc;
 use tauri::Manager;
 
 pub fn run() {
@@ -23,6 +22,12 @@ pub fn run() {
             let core = core.clone();
             move |app| {
                 app.manage(AppState { core: core.clone() });
+                // Safety net for platforms where the frameless window misbehaves.
+                if std::env::var("FORGE_NATIVE_FRAME").as_deref() == Ok("1") {
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.set_decorations(true);
+                    }
+                }
                 let handle = app.handle().clone();
                 events::spawn_forwarder(handle, &core);
                 Ok(())

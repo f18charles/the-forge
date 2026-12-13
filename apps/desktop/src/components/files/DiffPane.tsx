@@ -52,7 +52,6 @@ export default function DiffPane() {
             scrollBeyondLastLine: false,
             automaticLayout: true,
             fontFamily: "Consolas, Menlo, monospace",
-            tabSize: 2,
           }}
         />
       </div>

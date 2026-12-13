@@ -12,3 +12,4 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+toml = "0.8"

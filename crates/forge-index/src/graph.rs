@@ -12,6 +12,7 @@ pub struct ResolvedImport {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 struct FileEntry {
     lang: crate::scanner::Lang,
     imports: Vec<ImportRef>,
@@ -75,6 +76,11 @@ impl ProjectIndex {
             .unwrap_or_default()
     }
 
+    /// All project-relative paths the index knows about (scanned files).
+    pub fn known_paths(&self) -> &HashSet<String> {
+        &self.known
+    }
+
     pub fn to_arch_graph(&self, rules: &Rules, changed: &[(String, ChangeKind)]) -> ArchGraph {
         if rules.layers.is_empty() {
             return top_level_module_graph(self, changed);
@@ -84,7 +90,7 @@ impl ProjectIndex {
         for layer in &rules.layers {
             let mut status = NodeStatus::Planned;
             let mut has_files = false;
-            for (path, _entry) in self.files.iter() {
+            for path in self.files.keys() {
                 if let Some(l) = rules.layer_of(path) {
                     if l.name == layer.name {
                         has_files = true;

@@ -18,7 +18,6 @@ import { EVENT } from "@/types/protocol";
 import type { Bridge } from "./index";
 import {
   conflictArch,
-  contextStatus,
   fileContents,
   initialSnapshot,
   mockDiffFor,

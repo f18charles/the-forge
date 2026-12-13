@@ -24,7 +24,7 @@ import type { ForgeError } from "@/types/protocol";
 type MainTab = "agents" | "files" | "arch" | "settings";
 type FileView = "edit" | "changes";
 
-interface AppState {
+export interface AppState {
   // Server mirror.
   projectRoot: string | null;
   projectName: string;
@@ -45,7 +45,7 @@ interface AppState {
   activeSessionId: string | null;
   openFiles: string[];
   activeFile: string | null;
-  fileView: FileView;
+  fileViewByPath: Record<string, FileView>;
   fileCache: Record<string, FileContent>;
   diffCache: Record<string, FileDiff>;
   drafts: Record<string, string>;
@@ -66,8 +66,9 @@ interface AppState {
   openFile: (path: string) => Promise<void>;
   closeFile: (path: string) => void;
   setDraft: (path: string, text: string) => void;
-  setFileView: (v: FileView) => void;
+  setFileView: (path: string, v: FileView) => void;
   toggleTerminal: (open?: boolean) => void;
+  setActiveTerminal: (id: string | null) => void;
   setStatus: (msg: string) => void;
   setCursor: (line: number, col: number) => void;
   setSelectedContextFile: (name: string) => void;
@@ -80,6 +81,7 @@ interface AppState {
   rejectFile: (path: string) => Promise<void>;
   resolveConflict: (id: string, decision: ConflictDecision) => Promise<void>;
   stopAll: () => Promise<void>;
+  stopSession: (id: string) => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
   openProject: (path: string) => Promise<void>;
   openProjectViaDialog: () => Promise<void>;
@@ -127,7 +129,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeSessionId: null,
   openFiles: [],
   activeFile: null,
-  fileView: "edit",
+  fileViewByPath: {},
   fileCache: {},
   diffCache: {},
   drafts: {},
@@ -260,11 +262,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       ? get().openFiles
       : [...get().openFiles, path];
     const pending = get().pending.find((p) => p.path === path);
+    const kind = pending?.kind;
+    const remembered = get().fileViewByPath[path];
+    const view: FileView =
+      remembered ??
+      (kind === "modified" ? get().settings.editor.defaultView : "edit");
     set({
       openFiles: nextOpen,
       activeFile: path,
       mainTab: "files",
-      fileView: pending ? get().settings.editor.defaultView : "edit",
+      fileViewByPath: { ...get().fileViewByPath, [path]: view },
     });
     try {
       const content = await bridge.readFile(path);
@@ -302,12 +309,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }, 400);
   },
-  setFileView(v) {
-    set({ fileView: v });
+  setFileView(path, v) {
+    set((s) => ({ fileViewByPath: { ...s.fileViewByPath, [path]: v } }));
   },
   toggleTerminal(open) {
     const next = open ?? !get().terminalOpen;
     set({ terminalOpen: next });
+  },
+  setActiveTerminal(id) {
+    set({ activeTerminalId: id });
   },
   setStatus(msg) {
     set({ statusMessage: msg });
@@ -390,6 +400,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   async stopAll() {
     try {
       await getBridge().stopAll();
+    } catch (e) {
+      set({ statusMessage: (e as ForgeError).message });
+    }
+  },
+  async stopSession(id) {
+    try {
+      await getBridge().stopSession(id);
     } catch (e) {
       set({ statusMessage: (e as ForgeError).message });
     }

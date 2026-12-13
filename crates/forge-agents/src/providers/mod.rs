@@ -3,7 +3,7 @@
 pub mod anthropic;
 pub mod openai_compat;
 
-use forge_protocol::{ForgeError, ForgeResult, Settings};
+use forge_protocol::{ForgeError, ForgeResult, Provider, Settings};
 use futures::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -60,21 +60,20 @@ pub trait LlmProvider: Send + Sync {
 }
 
 pub fn build_provider(s: &Settings, api_key: Option<String>) -> ForgeResult<Arc<dyn LlmProvider>> {
-    match s.provider.as_str() {
-        "anthropic" => {
+    match s.provider {
+        Provider::Anthropic => {
             let key = api_key.ok_or_else(|| ForgeError::provider("anthropic requires an API key"))?;
             Ok(Arc::new(AnthropicProvider::new(s.base_url.clone(), key)))
         }
-        "deepseek" | "openai" => {
+        Provider::Deepseek | Provider::Openai => {
             let key = api_key.ok_or_else(|| {
-                ForgeError::provider(format!("{} requires an API key", s.provider))
+                ForgeError::provider(format!("{:?} requires an API key", s.provider))
             })?;
             Ok(Arc::new(OpenAiCompatProvider::new(s.base_url.clone(), key)))
         }
-        "ollama" => Ok(Arc::new(OpenAiCompatProvider::new(
+        Provider::Ollama => Ok(Arc::new(OpenAiCompatProvider::new(
             s.base_url.clone(),
             api_key.unwrap_or_default(),
         ))),
-        other => Err(ForgeError::provider(format!("unknown provider: {other}"))),
     }
 }

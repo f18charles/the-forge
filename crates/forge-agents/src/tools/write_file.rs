@@ -61,7 +61,21 @@ pub async fn run(deps: &ToolDeps, session_id: &str, args: &serde_json::Value) ->
         Err(_) => return ToolOutcome::Err("overlay poisoned".to_string()),
     };
 
-    // (3) Update index with staged content and run the rules check.
+    // (3) Audit the staging before any rule check: every staged file is logged,
+    // even when the check then asks the user (trust rule 7).
+    if let Ok(mut a) = deps.audit.lock() {
+        let _ = a.append(
+            Some(session_id),
+            AuditKind::Staged,
+            json!({
+                "path": path,
+                "additions": pending.additions,
+                "deletions": pending.deletions,
+            }),
+        );
+    }
+
+    // (4) Update index with staged content and run the rules check.
     let staged_all: Vec<(String, String)> = match deps.overlay.lock() {
         Ok(ov) => ov
             .list()
@@ -82,19 +96,6 @@ pub async fn run(deps: &ToolDeps, session_id: &str, args: &serde_json::Value) ->
     if !violations.is_empty() {
         let conflict = forge_index::violation_to_conflict(&violations, session_id, ".forge/rules.toml");
         return ToolOutcome::NeedsUser(conflict);
-    }
-
-    // (4) Audit.
-    if let Ok(mut a) = deps.audit.lock() {
-        let _ = a.append(
-            Some(session_id),
-            AuditKind::Staged,
-            json!({
-                "path": path,
-                "additions": pending.additions,
-                "deletions": pending.deletions,
-            }),
-        );
     }
 
     ToolOutcome::Ok(format!(

@@ -1,7 +1,7 @@
 //! Argument structs for each command in protocol §5.2 that takes arguments.
 //! All are camelCase on the wire. Command *names* are exposed via COMMAND_NAMES.
 
-use crate::types::{ConflictDecision, Settings};
+use crate::types::{ConflictDecision, Role, Settings};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18,7 +18,7 @@ pub struct ReadFileArgs { pub path: String }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CreateSessionArgs { pub role: String, pub name: String }
+pub struct CreateSessionArgs { pub role: Role, pub name: String }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

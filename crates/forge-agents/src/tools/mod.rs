@@ -16,6 +16,7 @@ use forge_overlay::Overlay;
 use forge_protocol::{Conflict, Settings};
 use forge_term::TermManager;
 use std::path::PathBuf;
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
@@ -27,6 +28,8 @@ pub struct ToolDeps {
     pub term: Arc<TermManager>,
     pub audit: Arc<Mutex<AuditLog>>,
     pub settings: Settings,
+    /// Commands the user already approved in this project; never ask twice.
+    pub approved_commands: Arc<Mutex<HashSet<String>>>,
 }
 
 pub enum ToolOutcome {

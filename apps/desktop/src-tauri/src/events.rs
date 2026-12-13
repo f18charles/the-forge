@@ -15,8 +15,9 @@ pub fn spawn_forwarder(app: AppHandle, core: &Core) {
                     }
                 }
                 Err(RecvError::Lagged(n)) => {
-                    tracing::warn!("event bus lagged by {n}, requesting snapshot");
-                    let _ = app.emit("forge://resync", serde_json::json!({ "lagged": n }));
+                    // The protocol has no resync event; the UI re-fetches the
+                    // snapshot through getSnapshot when it sees a gap.
+                    tracing::warn!("event bus lagged by {n} events");
                 }
                 Err(RecvError::Closed) => break,
             }

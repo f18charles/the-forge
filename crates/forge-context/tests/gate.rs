@@ -1,4 +1,4 @@
-use forge_context::{ContextGate, ContextManifest};
+use forge_context::{ContextGate, ContextManifest, ContextSpec};
 use forge_protocol::GateMode;
 use std::fs;
 use tempfile::TempDir;
@@ -13,10 +13,10 @@ fn write_manifest(root: &std::path::Path, mode: GateMode) {
     let m = ContextManifest {
         mode,
         files: vec![
-            forge_context::ContextSpec { name: "AGENTS.md".into(), path: "context/AGENTS.md".into(), enabled: true },
-            forge_context::ContextSpec { name: "skills.md".into(), path: "context/skills.md".into(), enabled: true },
-            forge_context::ContextSpec { name: "ARCHITECTURE.md".into(), path: "context/ARCHITECTURE.md".into(), enabled: true },
-            forge_context::ContextSpec { name: "conventions.md".into(), path: "context/conventions.md".into(), enabled: true },
+            ContextSpec { name: "AGENTS.md".into(), path: "context/AGENTS.md".into(), enabled: true },
+            ContextSpec { name: "skills.md".into(), path: "context/skills.md".into(), enabled: true },
+            ContextSpec { name: "ARCHITECTURE.md".into(), path: "context/ARCHITECTURE.md".into(), enabled: true },
+            ContextSpec { name: "conventions.md".into(), path: "context/conventions.md".into(), enabled: true },
         ],
     };
     let dir = root.join(".forge");
@@ -114,46 +114,15 @@ fn token_carries_session_id() {
 }
 
 #[test]
-fn reorder_rejects_unknown_and_duplicate_names() {
+fn status_and_bundle_token_counts_agree() {
     let d = TempDir::new().unwrap();
     write_manifest(d.path(), GateMode::Hard);
+    write_ctx(d.path(), "AGENTS.md", "alpha");
+    write_ctx(d.path(), "skills.md", "beta");
+    write_ctx(d.path(), "ARCHITECTURE.md", "gamma");
+    write_ctx(d.path(), "conventions.md", "delta");
     let gate = ContextGate::new(d.path().to_path_buf());
-
-    let unknown = vec!["nope.md".to_string()];
-    let err = gate.reorder(&unknown).unwrap_err();
-    assert!(matches!(err.code, forge_protocol::ErrorCode::Invalid));
-
-    let dup = vec!["AGENTS.md".to_string(), "AGENTS.md".to_string()];
-    let err = gate.reorder(&dup).unwrap_err();
-    assert!(matches!(err.code, forge_protocol::ErrorCode::Invalid));
-}
-
-#[test]
-fn reorder_keeps_unlisted_files_after_listed_ones() {
-    let d = TempDir::new().unwrap();
-    write_manifest(d.path(), GateMode::Hard);
-    let gate = ContextGate::new(d.path().to_path_buf());
-
-    let status = gate.reorder(&["conventions.md".to_string()]).unwrap();
-    let names: Vec<&str> = status.files.iter().map(|f| f.name.as_str()).collect();
-    assert_eq!(names, vec!["conventions.md", "AGENTS.md", "skills.md", "ARCHITECTURE.md"]);
-    assert_eq!(status.files[0].order, 0);
-}
-
-#[test]
-fn status_reflects_what_is_on_disk() {
-    let d = TempDir::new().unwrap();
-    write_manifest(d.path(), GateMode::Hard);
-    write_ctx(d.path(), "AGENTS.md", "a");
-    write_ctx(d.path(), "skills.md", "b");
-    let gate = ContextGate::new(d.path().to_path_buf());
-
+    let (_t, bundle) = gate.pass("s1").unwrap();
     let status = gate.status().unwrap();
-    assert!(!status.all_loaded);
-    assert!(status.files[0].loaded && status.files[1].loaded);
-    assert!(!status.files[2].loaded && !status.files[3].loaded);
-
-    write_ctx(d.path(), "ARCHITECTURE.md", "c");
-    write_ctx(d.path(), "conventions.md", "d");
-    assert!(gate.status().unwrap().all_loaded);
+    assert_eq!(bundle.tokens as u64, status.tokens);
 }

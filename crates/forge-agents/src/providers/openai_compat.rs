@@ -58,7 +58,6 @@ impl LlmProvider for OpenAiCompatProvider {
         let state = OpenAiStreamState {
             buf: String::new(),
             tool_acc: std::collections::BTreeMap::new(),
-            usage_emitted: false,
         };
         let byte_stream = resp.bytes_stream();
         let s = futures::stream::unfold(
@@ -77,12 +76,6 @@ impl LlmProvider for OpenAiCompatProvider {
                             return Some((Err(ForgeError::provider(format!("stream: {e}"))), (bs, st)))
                         }
                         None => {
-                            if !st.usage_emitted {
-                                st.usage_emitted = true;
-                                if let Some(u) = st.final_usage.take() {
-                                    return Some((Ok(u), (bs, st)));
-                                }
-                            }
                             // Flush any pending tool calls.
                             if let Some(tc) = st.flush_tool() {
                                 return Some((Ok(tc), (bs, st)));
@@ -100,7 +93,6 @@ impl LlmProvider for OpenAiCompatProvider {
 struct OpenAiStreamState {
     buf: String,
     tool_acc: std::collections::BTreeMap<usize, ToolCallReq>,
-    usage_emitted: bool,
 }
 
 impl OpenAiStreamState {
