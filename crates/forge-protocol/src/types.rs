@@ -293,10 +293,62 @@ pub struct EditorSettings {
     pub default_view: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum Provider {
+    Deepseek,
+    Anthropic,
+    Openai,
+    Ollama,
+}
+
+impl From<String> for Provider {
+    /// Unknown values (old or hand-edited settings) fall back to DeepSeek.
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "anthropic" => Provider::Anthropic,
+            "openai" => Provider::Openai,
+            "ollama" => Provider::Ollama,
+            _ => Provider::Deepseek,
+        }
+    }
+}
+
+impl From<Provider> for String {
+    fn from(value: Provider) -> Self {
+        match value {
+            Provider::Deepseek => "deepseek",
+            Provider::Anthropic => "anthropic",
+            Provider::Openai => "openai",
+            Provider::Ollama => "ollama",
+        }
+        .to_string()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum Theme {
+    MaterialDark,
+}
+
+impl From<String> for Theme {
+    /// Only one theme exists; unknown values fall back to it.
+    fn from(_value: String) -> Self {
+        Theme::MaterialDark
+    }
+}
+
+impl From<Theme> for String {
+    fn from(_value: Theme) -> Self {
+        "materialDark".to_string()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-    pub provider: String,
+    pub provider: Provider,
     pub base_url: String,
     pub api_key_set: bool,
     pub models: ModelSettings,
@@ -306,13 +358,13 @@ pub struct Settings {
     pub approve_shell_commands: bool,
     pub protected_paths: Vec<String>,
     pub editor: EditorSettings,
-    pub theme: String,
+    pub theme: Theme,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            provider: "deepseek".to_string(),
+            provider: Provider::Deepseek,
             base_url: "https://api.deepseek.com".to_string(),
             api_key_set: false,
             models: default_models(),
@@ -322,7 +374,7 @@ impl Default for Settings {
             approve_shell_commands: true,
             protected_paths: Vec::new(),
             editor: default_editor(),
-            theme: "materialDark".to_string(),
+            theme: Theme::MaterialDark,
         }
     }
 }
@@ -345,4 +397,42 @@ pub struct Snapshot {
     pub context: ContextStatus,
     pub settings: Settings,
     pub arch: ArchGraph,
+}
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn provider_and_theme_keep_their_json_names() {
+        let json = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(json["provider"], "deepseek");
+        assert_eq!(json["theme"], "materialDark");
+    }
+
+    #[test]
+    fn unknown_provider_and_theme_fall_back_to_defaults() {
+        let mut json = serde_json::to_value(Settings::default()).unwrap();
+        json["provider"] = serde_json::json!("some-old-provider");
+        json["theme"] = serde_json::json!("light");
+        let s: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(s.provider, Provider::Deepseek);
+        assert_eq!(s.theme, Theme::MaterialDark);
+    }
+
+    #[test]
+    fn known_values_round_trip() {
+        for (json_name, value) in [
+            ("anthropic", Provider::Anthropic),
+            ("openai", Provider::Openai),
+            ("ollama", Provider::Ollama),
+            ("deepseek", Provider::Deepseek),
+        ] {
+            let mut json = serde_json::to_value(Settings::default()).unwrap();
+            json["provider"] = serde_json::json!(json_name);
+            let s: Settings = serde_json::from_value(json).unwrap();
+            assert_eq!(s.provider, value);
+            let back = serde_json::to_value(&s).unwrap();
+            assert_eq!(back["provider"], json_name);
+        }
+    }
 }
