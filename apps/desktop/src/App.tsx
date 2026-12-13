@@ -39,6 +39,46 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // Native-feeling chrome: no browser context menu outside editable surfaces.
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(
+          "input, textarea, [contenteditable='true'], .monaco-editor, .xterm",
+        )
+      ) {
+        return;
+      }
+      e.preventDefault();
+    };
+    // No pinch or Ctrl+wheel page zoom.
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) e.preventDefault();
+    };
+    // Block reload and print shortcuts (and browser zoom keys) in production.
+    const onBlockedKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === "F5" && import.meta.env.PROD) {
+        e.preventDefault();
+        return;
+      }
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (["r", "p", "+", "-", "=", "0"].includes(key) && import.meta.env.PROD) {
+        e.preventDefault();
+      }
+    };
+    document.addEventListener("contextmenu", onContextMenu);
+    window.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("keydown", onBlockedKey);
+    return () => {
+      document.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onBlockedKey);
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;

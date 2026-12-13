@@ -7,6 +7,11 @@ import { useAppStore } from "@/store/useAppStore";
 export default function AgentsTab() {
   const sessions = useAppStore((s) => s.sessions);
   const createSession = useAppStore((s) => s.createSession);
+  const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const errors = useAppStore((s) => s.errors);
+  const dismissedErrors = useAppStore((s) => s.dismissedErrors);
+  const dismissError = useAppStore((s) => s.dismissError);
+  const setMainTab = useAppStore((s) => s.setMainTab);
 
   if (sessions.length === 0) {
     return (
@@ -19,9 +24,34 @@ export default function AgentsTab() {
     );
   }
 
+  const lastError = [...errors]
+    .reverse()
+    .find(
+      (e) => e.sessionId === activeSessionId && !dismissedErrors.includes(e.id),
+    );
+
   return (
     <div className="flex flex-col h-full min-h-0">
       <SessionTabs />
+      {lastError && (
+        <div className="flex items-start gap-3 mx-4 mt-3 rounded border border-error/60 bg-card px-3 py-2 text-[12px]">
+          <span className="text-error font-bold shrink-0">Run failed</span>
+          <span className="flex-1 text-[#bdbdbd]">{lastError.detail}</span>
+          <button
+            className="text-[11px] text-primary hover:underline shrink-0"
+            onClick={() => setMainTab("settings")}
+          >
+            Open settings →
+          </button>
+          <button
+            className="text-faint hover:text-white shrink-0"
+            onClick={() => dismissError(lastError.id)}
+            aria-label="Dismiss error banner"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <Transcript />
       <PromptBox />
     </div>
