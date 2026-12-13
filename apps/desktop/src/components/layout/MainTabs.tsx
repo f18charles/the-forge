@@ -32,7 +32,7 @@ export default function MainTabs() {
   );
 
   return (
-    <main className="flex-1 min-w-0 flex flex-col bg-bg">
+    <main className="flex-1 min-w-0 min-h-0 flex flex-col bg-bg">
       <div className="flex bg-card border-b border-line shrink-0">
         <Tab id="agents">⚡ Agents</Tab>
         <Tab id="files">
