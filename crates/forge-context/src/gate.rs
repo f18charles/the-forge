@@ -120,9 +120,12 @@ impl ContextGate {
             .collect();
 
         let all_loaded = files.iter().filter(|f| f.enabled).all(|f| f.loaded);
+        // Same formatting as `pass`, so the two token counts always agree.
         let mut text = String::new();
         for f in &result.loaded {
-            text.push_str(&f.content);
+            text.push_str(&format!("=== {} ===
+{}
+", f.name, f.content));
         }
 
         Ok(ContextStatus {

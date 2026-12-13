@@ -112,3 +112,17 @@ fn token_carries_session_id() {
     assert_eq!(tok.session_id(), "s-abc");
     assert!(tok.issued_at() > 0);
 }
+
+#[test]
+fn status_and_bundle_token_counts_agree() {
+    let d = TempDir::new().unwrap();
+    write_manifest(d.path(), GateMode::Hard);
+    write_ctx(d.path(), "AGENTS.md", "alpha");
+    write_ctx(d.path(), "skills.md", "beta");
+    write_ctx(d.path(), "ARCHITECTURE.md", "gamma");
+    write_ctx(d.path(), "conventions.md", "delta");
+    let gate = ContextGate::new(d.path().to_path_buf());
+    let (_t, bundle) = gate.pass("s1").unwrap();
+    let status = gate.status().unwrap();
+    assert_eq!(bundle.tokens as u64, status.tokens);
+}
