@@ -104,7 +104,10 @@ impl SessionRunner {
     pub fn spawn(self: Arc<Self>, user_text: String) -> JoinHandle<()> {
         tokio::spawn(async move {
             if let Err(e) = self.run(user_text).await {
-                let msg = e.message;
+                let msg = match crate::providers::diagnostics::classify_message(&e.message) {
+                    Some(provider) => format!("{} — {}", provider.message, provider.hint),
+                    None => e.message,
+                };
                 self.emit_error(msg);
                 self.set_state(SessionState::Error, "error", 0.0);
             }
@@ -158,16 +161,19 @@ impl SessionRunner {
         let mut history: Vec<ChatMessage> = self.deps.store.load_history(&sid)?;
         let sys = ChatMessage {
             role: "system".into(),
-            content: system_prompt(role, &bundle),
+            content: system_prompt(role.clone(), &bundle),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            reasoning_content: None,
         };
         let user_msg = ChatMessage {
             role: "user".into(),
             content: user_text.clone(),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            reasoning_content: None,
         };
+        let reasoning_level = self.deps.tool_deps.settings.reasoning.for_role(&role);
         self.deps.store.append_history(&sid, &user_msg)?;
 
         // 4. Loop.
@@ -185,17 +191,20 @@ impl SessionRunner {
             msgs.push(sys.clone());
             msgs.extend(history.clone());
             msgs.push(user_msg.clone());
+            let input_chars: usize = msgs.iter().map(|m| m.content.chars().count()).sum();
 
             let req = ChatRequest {
                 model: self.session.lock().map(|s| s.model.clone()).unwrap_or_default(),
                 messages: msgs,
                 tools: specs.clone(),
                 max_tokens: 8192,
+                reasoning: reasoning_level,
             };
 
             let stream = self.deps.provider.stream(req).await?;
             let agent_item_id = Uuid::new_v4().to_string();
             let mut agent_text = String::new();
+            let mut reasoning_text = String::new();
             let mut tool_calls: Vec<crate::providers::ToolCallReq> = Vec::new();
             let mut last_emit = Instant::now();
             let mut pending_emit = String::new();
@@ -203,6 +212,9 @@ impl SessionRunner {
             let mut stream = stream;
 
             while let Some(chunk) = stream.next().await {
+                if self.cancelled.load(Ordering::Relaxed) {
+                    break;
+                }
                 let chunk = chunk?;
                 match chunk {
                     StreamChunk::Text(t) => {
@@ -219,6 +231,7 @@ impl SessionRunner {
                             last_emit = Instant::now();
                         }
                     }
+                    StreamChunk::Reasoning(t) => reasoning_text.push_str(&t),
                     StreamChunk::ToolCall(tc) => tool_calls.push(tc),
                     StreamChunk::Usage { input, cache_hit, output } => {
                         if let Ok(mut b) = self.deps.budget.lock() {
@@ -240,6 +253,27 @@ impl SessionRunner {
                     text: pending_emit,
                 }));
             }
+            if self.cancelled.load(Ordering::Relaxed) {
+                self.set_state(SessionState::Idle, "cancelled", 1.0);
+                return Ok(());
+            }
+            if usage.is_none() {
+                // Provider omitted usage: estimate from text length.
+                let output_chars =
+                    agent_text.chars().count() + reasoning_text.chars().count();
+                if let Ok(mut b) = self.deps.budget.lock() {
+                    let model = self
+                        .session
+                        .lock()
+                        .map(|s| s.model.clone())
+                        .unwrap_or_default();
+                    usage = Some(b.add_estimated(
+                        &model,
+                        (input_chars / 4) as u64,
+                        (output_chars / 4) as u64,
+                    ));
+                }
+            }
             if let Some(u) = usage.clone() {
                 let _ = self.deps.bus.send(CoreEvent::UsageUpdated(u));
             }
@@ -253,6 +287,14 @@ impl SessionRunner {
                         }
                     }
                 }
+            }
+
+            if !reasoning_text.trim().is_empty() {
+                self.append_item(TranscriptItem::Reasoning {
+                    id: Uuid::new_v4().to_string(),
+                    text: reasoning_text.clone(),
+                    ts: now_ms(),
+                });
             }
 
             if agent_text.trim().is_empty() && tool_calls.is_empty() {
@@ -272,6 +314,11 @@ impl SessionRunner {
                 content: agent_text.clone(),
                 tool_calls: tool_calls.clone(),
                 tool_call_id: None,
+                reasoning_content: if reasoning_text.is_empty() {
+                    None
+                } else {
+                    Some(reasoning_text.clone())
+                },
             };
             self.deps.store.append_history(&sid, &assistant)?;
             history.push(assistant);
@@ -341,6 +388,7 @@ impl SessionRunner {
                     content,
                     tool_calls: Vec::new(),
                     tool_call_id: Some(tc.id.clone()),
+                    reasoning_content: None,
                 };
                 self.deps.store.append_history(&sid, &tool_msg)?;
                 history.push(tool_msg);

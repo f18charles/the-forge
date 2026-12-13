@@ -4,14 +4,25 @@ import Toggle from "@/components/ui/Toggle";
 import Button from "@/components/ui/Button";
 import { getBridge } from "@/bridge";
 import { useAppStore } from "@/store/useAppStore";
-import type { Settings } from "@/types/protocol";
+import type { ProviderConfig, ProviderTestResult, Settings } from "@/types/protocol";
 
-const BASE_URLS: Record<Settings["provider"], string> = {
-  deepseek: "https://api.deepseek.com",
-  anthropic: "https://api.anthropic.com",
-  openai: "https://api.openai.com/v1",
-  ollama: "http://localhost:11434/v1",
-};
+function headersToText(headers: Record<string, string>): string {
+  return Object.entries(headers)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join("\n");
+}
+
+function textToHeaders(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const idx = line.indexOf(":");
+    if (idx <= 0) continue;
+    const name = line.slice(0, idx).trim();
+    const value = line.slice(idx + 1).trim();
+    if (name) out[name] = value;
+  }
+  return out;
+}
 
 export default function SettingsPage() {
   const current = useAppStore((s) => s.settings);
@@ -21,10 +32,26 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [apiKey, setApiKey] = useState("");
+  const [editingId, setEditingId] = useState<string>(current.providers[0]?.id ?? "");
+  const [testModel, setTestModel] = useState("");
+  const [testResult, setTestResult] = useState<ProviderTestResult | null>(null);
+  const [modelStatus, setModelStatus] = useState("");
+  const [newModelId, setNewModelId] = useState("");
 
   useEffect(() => {
     setDraft(current);
-  }, [current]);
+    if (!current.providers.some((p) => p.id === editingId)) {
+      setEditingId(current.providers[0]?.id ?? "");
+    }
+  }, [current, editingId]);
+
+  const editing: ProviderConfig | undefined =
+    draft.providers.find((p) => p.id === editingId) ?? draft.providers[0];
+
+  useEffect(() => {
+    if (!editing) return;
+    setTestModel((prev) => (prev ? prev : editing.models[0]?.id ?? ""));
+  }, [editing?.id]);
 
   const update = (patch: Partial<Settings>) => {
     const next = { ...draft, ...patch };
@@ -38,15 +65,91 @@ export default function SettingsPage() {
     }, 500);
   };
 
+  const patchProvider = (id: string, patch: Partial<ProviderConfig>) => {
+    update({
+      providers: draft.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    });
+  };
+
   const saveKey = async () => {
-    if (!apiKey.trim()) return;
+    if (!editing || !apiKey.trim()) return;
     try {
-      await getBridge().setApiKey(apiKey.trim());
+      const next = await getBridge().setApiKey(editing.id, apiKey.trim());
       setApiKey("");
-      update({ apiKeySet: true });
+      setDraft(next);
+      await saveSettings(next);
     } catch {
       /* ignore */
     }
+  };
+
+  const refreshModels = async () => {
+    if (!editing) return;
+    setModelStatus("Fetching…");
+    try {
+      const models = await getBridge().listModels(editing.id);
+      patchProvider(editing.id, { models });
+      setModelStatus(`${models.length} models`);
+    } catch (e) {
+      setModelStatus((e as { message?: string }).message ?? "Could not fetch models");
+    }
+  };
+
+  const testConnection = async () => {
+    if (!editing) return;
+    setTestResult(null);
+    const modelId = testModel.trim() || editing.models[0]?.id || "";
+    try {
+      const result = await getBridge().testProvider(editing.id, modelId);
+      setTestResult(result);
+    } catch (e) {
+      setTestResult({
+        ok: false,
+        latencyMs: 0,
+        error: {
+          kind: "badRequest",
+          message: (e as { message?: string }).message ?? "test failed",
+          hint: "Check the provider settings.",
+        },
+      });
+    }
+  };
+
+  const addProvider = () => {
+    const id = `custom-${Date.now().toString(36)}`;
+    update({
+      providers: [
+        ...draft.providers,
+        {
+          id,
+          name: "Custom provider",
+          kind: "openai",
+          baseUrl: "",
+          headers: {},
+          models: [],
+          apiKeySet: false,
+        },
+      ],
+    });
+    setEditingId(id);
+  };
+
+  const removeProvider = (id: string) => {
+    const providers = draft.providers.filter((p) => p.id !== id);
+    const provider = draft.provider === id && providers[0] ? providers[0].id : draft.provider;
+    update({ providers, provider });
+  };
+
+  const modelRefValue = (ref: Settings["models"]["architect"]) => `${ref.provider}/${ref.model}`;
+
+  const modelOptions = draft.providers.flatMap((p) =>
+    p.models.map((m) => ({ value: `${p.id}/${m.id}`, label: `${p.name} · ${m.id}` })),
+  );
+
+  const setRoleModel = (role: "architect" | "builder", value: string) => {
+    const [provider, ...rest] = value.split("/");
+    const model = rest.join("/");
+    update({ models: { ...draft.models, [role]: { provider, model } } });
   };
 
   return (
@@ -63,73 +166,254 @@ export default function SettingsPage() {
       <div className="flex-1 overflow-auto">
         <div className="max-w-2xl mx-auto px-6 pb-10">
           <h3 className="text-primary text-[11px] tracking-widest pt-6 pb-1">MODELS</h3>
-          <SettingRow label="Provider" hint="Where agent requests are sent">
+          <SettingRow label="Default provider" hint="Used for new sessions">
             <select
               className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1"
               value={draft.provider}
-              onChange={(e) => {
-                const p = e.target.value as Settings["provider"];
-                update({ provider: p, baseUrl: BASE_URLS[p] });
-              }}
+              onChange={(e) => update({ provider: e.target.value })}
             >
-              <option value="deepseek">DeepSeek</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="openai">OpenAI</option>
-              <option value="ollama">Local (Ollama)</option>
+              {draft.providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
             </select>
           </SettingRow>
-          <SettingRow label="Base URL" hint="OpenAI-compatible endpoint">
-            <input
-              className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-64"
-              value={draft.baseUrl}
-              onChange={(e) => update({ baseUrl: e.target.value })}
-            />
-          </SettingRow>
-          <SettingRow
-            label="API key"
-            hint={
-              draft.apiKeySet
-                ? "Key stored in the OS keychain"
-                : "Stored in the OS keychain, never in project files"
-            }
-          >
+          <SettingRow label="Edit provider" hint="Keys stay in the OS keychain">
             <div className="flex items-center gap-2">
-              <input
-                type="password"
-                className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-48"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={draft.apiKeySet ? "••••••••" : "sk-…"}
-              />
-              <Button variant="outline" size="sm" onClick={saveKey}>
-                Save key
+              <select
+                className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1"
+                value={editing?.id ?? ""}
+                onChange={(e) => {
+                  setEditingId(e.target.value);
+                  setTestResult(null);
+                  setModelStatus("");
+                  setTestModel("");
+                }}
+              >
+                {draft.providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <Button variant="outline" size="sm" onClick={addProvider}>
+                + Add provider
               </Button>
             </div>
           </SettingRow>
+          {editing && (
+            <>
+              <SettingRow label="Name">
+                <input
+                  className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-64"
+                  value={editing.name}
+                  onChange={(e) => patchProvider(editing.id, { name: e.target.value })}
+                />
+              </SettingRow>
+              <SettingRow label="Kind" hint="openai-compatible or anthropic messages">
+                <select
+                  className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1"
+                  value={editing.kind}
+                  onChange={(e) =>
+                    patchProvider(editing.id, {
+                      kind: e.target.value as ProviderConfig["kind"],
+                    })
+                  }
+                >
+                  <option value="openai">OpenAI-compatible</option>
+                  <option value="anthropic">Anthropic</option>
+                </select>
+              </SettingRow>
+              <SettingRow label="Base URL">
+                <input
+                  className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-64"
+                  value={editing.baseUrl}
+                  onChange={(e) => patchProvider(editing.id, { baseUrl: e.target.value })}
+                />
+              </SettingRow>
+              <SettingRow label="Extra headers" hint="One per line: Name: value">
+                <textarea
+                  className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-64 h-16 font-mono text-[12px]"
+                  value={headersToText(editing.headers)}
+                  onChange={(e) =>
+                    patchProvider(editing.id, { headers: textToHeaders(e.target.value) })
+                  }
+                />
+              </SettingRow>
+              <SettingRow
+                label="API key"
+                hint={
+                  editing.apiKeySet
+                    ? "Key stored in the OS keychain"
+                    : "Stored in the OS keychain, never in project files"
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-48"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder={editing.apiKeySet ? "••••••••" : "sk-…"}
+                  />
+                  <Button variant="outline" size="sm" onClick={saveKey}>
+                    Save key
+                  </Button>
+                </div>
+              </SettingRow>
+              <SettingRow
+                label="Test connection"
+                hint={
+                  testResult
+                    ? testResult.ok
+                      ? `OK · ${testResult.latencyMs}ms`
+                      : `${testResult.error?.message ?? "failed"} — ${testResult.error?.hint ?? ""}`
+                    : "Sends one tiny request"
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-48"
+                    value={testModel}
+                    onChange={(e) => setTestModel(e.target.value)}
+                    placeholder="model id"
+                  />
+                  <Button variant="outline" size="sm" onClick={testConnection}>
+                    Test
+                  </Button>
+                </div>
+              </SettingRow>
+              <SettingRow label="Models" hint={modelStatus || "Refresh fetches GET /models"}>
+                <div className="flex flex-col gap-2 w-72">
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" size="sm" onClick={refreshModels}>
+                      Refresh models
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeProvider(editing.id)}
+                    >
+                      Remove provider
+                    </Button>
+                  </div>
+                  {editing.models.map((m) => (
+                    <div key={m.id} className="flex items-center gap-2 text-[12px]">
+                      <span className="text-info font-mono flex-1 truncate">{m.id}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${m.id}`}
+                        className="text-faint hover:text-error"
+                        onClick={() =>
+                          patchProvider(editing.id, {
+                            models: editing.models.filter((x) => x.id !== m.id),
+                          })
+                        }
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-40"
+                      value={newModelId}
+                      onChange={(e) => setNewModelId(e.target.value)}
+                      placeholder="model id"
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const id = newModelId.trim();
+                        if (!id || editing.models.some((m) => m.id === id)) return;
+                        patchProvider(editing.id, {
+                          models: [
+                            ...editing.models,
+                            {
+                              id,
+                              name: id,
+                              contextWindow: null,
+                              supportsTools: true,
+                              supportsReasoning: false,
+                            },
+                          ],
+                        });
+                        setNewModelId("");
+                      }}
+                    >
+                      Add model
+                    </Button>
+                  </div>
+                </div>
+              </SettingRow>
+            </>
+          )}
           <SettingRow label="Architect model" hint="Planning and design decisions">
-            <input
-              className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-48"
-              value={draft.models.architect}
-              list="model-suggestions"
-              onChange={(e) =>
-                update({ models: { ...draft.models, architect: e.target.value } })
-              }
-            />
+            <select
+              className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-64"
+              value={modelRefValue(draft.models.architect)}
+              onChange={(e) => setRoleModel("architect", e.target.value)}
+            >
+              {modelOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
           </SettingRow>
           <SettingRow label="Builder agents" hint="Code and tests">
-            <input
-              className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-48"
-              value={draft.models.builder}
-              list="model-suggestions"
-              onChange={(e) =>
-                update({ models: { ...draft.models, builder: e.target.value } })
-              }
-            />
+            <select
+              className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1 w-64"
+              value={modelRefValue(draft.models.builder)}
+              onChange={(e) => setRoleModel("builder", e.target.value)}
+            >
+              {modelOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
           </SettingRow>
-          <datalist id="model-suggestions">
-            <option value="deepseek-pro" />
-            <option value="deepseek-flash" />
-          </datalist>
+          <SettingRow label="Architect reasoning" hint="Thinking effort for planning runs">
+            <select
+              className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1"
+              value={draft.reasoning.architect}
+              onChange={(e) =>
+                update({
+                  reasoning: {
+                    ...draft.reasoning,
+                    architect: e.target.value as Settings["reasoning"]["architect"],
+                  },
+                })
+              }
+            >
+              <option value="off">Off</option>
+              <option value="low">Low</option>
+              <option value="high">High</option>
+              <option value="max">Max</option>
+            </select>
+          </SettingRow>
+          <SettingRow label="Builder reasoning" hint="Thinking effort for code and tests">
+            <select
+              className="bg-[#2a2a2a] border border-[#383838] rounded px-2 py-1"
+              value={draft.reasoning.builder}
+              onChange={(e) =>
+                update({
+                  reasoning: {
+                    ...draft.reasoning,
+                    builder: e.target.value as Settings["reasoning"]["builder"],
+                  },
+                })
+              }
+            >
+              <option value="off">Off</option>
+              <option value="low">Low</option>
+              <option value="high">High</option>
+              <option value="max">Max</option>
+            </select>
+          </SettingRow>
           <SettingRow label="Session budget" hint="Agents pause when spend reaches this">
             <input
               type="number"

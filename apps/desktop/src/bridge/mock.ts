@@ -7,8 +7,10 @@ import type {
   FileContent,
   FileDiff,
   ForgeError,
+  ModelInfo,
   PendingFile,
   ProcessInfo,
+  ProviderTestResult,
   Role,
   SessionInfo,
   Settings,
@@ -112,7 +114,8 @@ export function createMockBridge(): Bridge {
         name,
         role,
         state: "idle",
-        model: seedSettings.models.builder,
+        model: seedSettings.models.builder.model,
+        provider: seedSettings.models.builder.provider,
         progress: 0,
         stepLabel: "",
         startedAt: Date.now(),
@@ -250,11 +253,64 @@ export function createMockBridge(): Bridge {
       return clone(snap.settings);
     },
     async saveSettings(s: Settings) {
-      snap.settings = { ...s, apiKeySet: snap.settings.apiKeySet };
+      snap.settings = {
+        ...s,
+        providers: s.providers.map((p) => ({
+          ...p,
+          apiKeySet:
+            snap.settings.providers.find((q) => q.id === p.id)?.apiKeySet ?? p.apiKeySet,
+        })),
+      };
       return clone(snap.settings);
     },
-    async setApiKey() {
-      snap.settings = { ...snap.settings, apiKeySet: true };
+    async setApiKey(providerId: string, key: string) {
+      snap.settings = {
+        ...snap.settings,
+        providers: snap.settings.providers.map((p) =>
+          p.id === providerId ? { ...p, apiKeySet: key.trim().length > 0 } : p,
+        ),
+      };
+      return clone(snap.settings);
+    },
+    async testProvider(providerId: string, _modelId: string) {
+      const provider = snap.settings.providers.find((p) => p.id === providerId);
+      const result: ProviderTestResult = !provider
+        ? {
+            ok: false,
+            latencyMs: 1,
+            error: { kind: "badRequest", message: "unknown provider", hint: "Add the provider first." },
+          }
+        : provider.apiKeySet || ["ollama", "lmstudio"].includes(provider.id)
+          ? { ok: true, latencyMs: 42 }
+          : {
+              ok: false,
+              latencyMs: 5,
+              error: {
+                kind: "auth",
+                message: "HTTP 401: invalid api key",
+                hint: "Check the API key for this provider in Settings.",
+              },
+            };
+      await delay(120);
+      return result;
+    },
+    async listModels(providerId: string): Promise<ModelInfo[]> {
+      await delay(80);
+      const provider = snap.settings.providers.find((p) => p.id === providerId);
+      if (!provider) {
+        const err: ForgeError = { code: "notFound", message: `unknown provider: ${providerId}` };
+        throw err;
+      }
+      if (provider.models.length > 0) return clone(provider.models);
+      return [
+        {
+          id: "demo-model",
+          name: "demo-model",
+          contextWindow: null,
+          supportsTools: true,
+          supportsReasoning: false,
+        },
+      ];
     },
     async on(event: string, handler: (payload: any) => void) {
       let set = listeners.get(event);

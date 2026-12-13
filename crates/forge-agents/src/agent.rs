@@ -6,7 +6,7 @@ pub struct AgentSpec {
 }
 
 pub fn new_session(role: Role, name: &str, settings: &Settings) -> SessionInfo {
-    let model = match role {
+    let choice = match role {
         Role::Architect => settings.models.architect.clone(),
         _ => settings.models.builder.clone(),
     };
@@ -15,7 +15,8 @@ pub fn new_session(role: Role, name: &str, settings: &Settings) -> SessionInfo {
         name: name.to_string(),
         role,
         state: SessionState::Idle,
-        model,
+        model: choice.model,
+        provider: choice.provider,
         progress: 0.0,
         step_label: String::new(),
         started_at: now_ms(),

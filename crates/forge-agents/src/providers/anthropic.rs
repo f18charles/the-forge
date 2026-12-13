@@ -8,17 +8,22 @@ use serde_json::json;
 pub struct AnthropicProvider {
     base_url: String,
     api_key: String,
+    headers: std::collections::BTreeMap<String, String>,
     client: reqwest::Client,
 }
 
 impl AnthropicProvider {
-    pub fn new(base_url: String, api_key: String) -> Self {
+    pub fn new(
+        base_url: String,
+        api_key: String,
+        headers: std::collections::BTreeMap<String, String>,
+    ) -> Self {
         let base_url = if base_url.is_empty() {
             "https://api.anthropic.com".to_string()
         } else {
             base_url
         };
-        Self { base_url, api_key, client: reqwest::Client::new() }
+        Self { base_url, api_key, headers, client: super::http_client() }
     }
 }
 
@@ -29,10 +34,9 @@ impl LlmProvider for AnthropicProvider {
         req: ChatRequest,
     ) -> ForgeResult<BoxStream<'static, ForgeResult<StreamChunk>>> {
         let url = format!("{}/v1/messages", self.base_url.trim_end_matches('/'));
-        let (system, messages) = convert_messages(&req);
-        let body = json!({
+        let (system, messages) = to_anthropic_messages(&req.messages);
+        let mut body = json!({
             "model": req.model,
-            "system": system,
             "messages": messages,
             "tools": req.tools.iter().map(|t| json!({
                 "name": t.name,
@@ -42,11 +46,19 @@ impl LlmProvider for AnthropicProvider {
             "stream": true,
             "max_tokens": req.max_tokens,
         });
-        let resp = self
+        if let Some(system) = system {
+            body["system"] = json!(system);
+        }
+        let mut builder = self
             .client
             .post(&url)
+            .header("Accept", "text/event-stream")
             .header("x-api-key", &self.api_key)
-            .header("anthropic-version", "2023-06-01")
+            .header("anthropic-version", "2023-06-01");
+        for (name, value) in &self.headers {
+            builder = builder.header(name.as_str(), value.as_str());
+        }
+        let resp = builder
             .json(&body)
             .send()
             .await
@@ -75,51 +87,6 @@ impl LlmProvider for AnthropicProvider {
         });
         Ok(Box::pin(s))
     }
-}
-
-fn convert_messages(req: &ChatRequest) -> (String, Vec<serde_json::Value>) {
-    let mut system = String::new();
-    let mut out: Vec<serde_json::Value> = Vec::new();
-    for m in &req.messages {
-        match m.role.as_str() {
-            "system" => {
-                if !system.is_empty() {
-                    system.push('\n');
-                }
-                system.push_str(&m.content);
-            }
-            "user" => out.push(json!({"role": "user", "content": m.content})),
-            "assistant" => {
-                if m.tool_calls.is_empty() {
-                    out.push(json!({"role": "assistant", "content": m.content}));
-                } else {
-                    let mut blocks = Vec::new();
-                    if !m.content.is_empty() {
-                        blocks.push(json!({"type": "text", "text": m.content}));
-                    }
-                    for tc in &m.tool_calls {
-                        blocks.push(json!({
-                            "type": "tool_use",
-                            "id": tc.id,
-                            "name": tc.name,
-                            "input": tc.args
-                        }));
-                    }
-                    out.push(json!({"role": "assistant", "content": blocks}));
-                }
-            }
-            "tool" => out.push(json!({
-                "role": "user",
-                "content": [{
-                    "type": "tool_result",
-                    "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
-                    "content": m.content
-                }]
-            })),
-            _ => {}
-        }
-    }
-    (system, out)
 }
 
 #[derive(Default)]
@@ -231,5 +198,166 @@ impl AnthropicState {
                 _ => {}
             }
         }
+    }
+}
+/// Convert internal messages to Anthropic messages: system extracted to the
+/// top level, tool calls as `tool_use` blocks, results as `tool_result` blocks.
+pub fn to_anthropic_messages(
+    msgs: &[super::ChatMessage],
+) -> (Option<String>, Vec<serde_json::Value>) {
+    use serde_json::json;
+
+    let mut system: Vec<String> = Vec::new();
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    let mut pending_results: Vec<serde_json::Value> = Vec::new();
+
+    for m in msgs {
+        if m.role == "tool" {
+            pending_results.push(json!({
+                "type": "tool_result",
+                "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
+                "content": m.content
+            }));
+            continue;
+        }
+        flush_tool_results(&mut out, &mut pending_results);
+        match m.role.as_str() {
+            "system" => {
+                if !m.content.is_empty() {
+                    system.push(m.content.clone());
+                }
+            }
+            "user" => out.push(json!({"role": "user", "content": m.content})),
+            "assistant" => {
+                if m.tool_calls.is_empty() {
+                    out.push(json!({"role": "assistant", "content": m.content}));
+                } else {
+                    let mut blocks = Vec::new();
+                    if !m.content.is_empty() {
+                        blocks.push(json!({"type": "text", "text": m.content}));
+                    }
+                    for tc in &m.tool_calls {
+                        blocks.push(json!({
+                            "type": "tool_use",
+                            "id": tc.id,
+                            "name": tc.name,
+                            "input": tc.args
+                        }));
+                    }
+                    out.push(json!({"role": "assistant", "content": blocks}));
+                }
+            }
+            _ => {}
+        }
+    }
+    flush_tool_results(&mut out, &mut pending_results);
+
+    let system = if system.is_empty() { None } else { Some(system.join("\n")) };
+    (system, out)
+}
+
+/// Anthropic requires alternating roles; consecutive tool results become one
+/// user message with several `tool_result` blocks.
+fn flush_tool_results(out: &mut Vec<serde_json::Value>, pending: &mut Vec<serde_json::Value>) {
+    if !pending.is_empty() {
+        out.push(serde_json::json!({
+            "role": "user",
+            "content": std::mem::take(pending)
+        }));
+    }
+}
+
+#[cfg(test)]
+mod wire_format_tests {
+    use super::*;
+    use crate::providers::{ChatMessage, ToolCallReq};
+    use serde_json::json;
+
+    fn msg(
+        role: &str,
+        content: &str,
+        tool_calls: Vec<ToolCallReq>,
+        tool_call_id: Option<&str>,
+    ) -> ChatMessage {
+        ChatMessage {
+            role: role.to_string(),
+            content: content.to_string(),
+            tool_calls,
+            tool_call_id: tool_call_id.map(|s| s.to_string()),
+            reasoning_content: None,
+        }
+    }
+
+    #[test]
+    fn golden_anthropic_wire_format() {
+        let msgs = vec![
+            msg("system", "You are Forge", vec![], None),
+            msg("user", "hi", vec![], None),
+            msg(
+                "assistant",
+                "",
+                vec![ToolCallReq {
+                    id: "call_1".into(),
+                    name: "read_file".into(),
+                    args: json!({"path": "a.ts"}),
+                }],
+                None,
+            ),
+            msg("tool", "file body", vec![], Some("call_1")),
+            msg("assistant", "done", vec![], None),
+        ];
+        let (system, out) = to_anthropic_messages(&msgs);
+        assert_eq!(system.as_deref(), Some("You are Forge"));
+        assert_eq!(
+            json!(out),
+            json!([
+                {"role": "user", "content": "hi"},
+                {
+                    "role": "assistant",
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "call_1",
+                        "name": "read_file",
+                        "input": {"path": "a.ts"}
+                    }]
+                },
+                {
+                    "role": "user",
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": "call_1",
+                        "content": "file body"
+                    }]
+                },
+                {"role": "assistant", "content": "done"}
+            ])
+        );
+    }
+
+    #[test]
+    fn parallel_tool_results_merge_into_one_user_message() {
+        let msgs = vec![
+            msg(
+                "assistant",
+                "",
+                vec![
+                    ToolCallReq { id: "a".into(), name: "read_file".into(), args: json!({"path": "x"}) },
+                    ToolCallReq { id: "b".into(), name: "read_file".into(), args: json!({"path": "y"}) },
+                ],
+                None,
+            ),
+            msg("tool", "x body", vec![], Some("a")),
+            msg("tool", "y body", vec![], Some("b")),
+        ];
+        let (_, out) = to_anthropic_messages(&msgs);
+        assert_eq!(out.len(), 2, "results must merge: {out:?}");
+        assert_eq!(out[1]["role"], json!("user"));
+        assert_eq!(out[1]["content"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn empty_system_is_omitted() {
+        let (system, _) = to_anthropic_messages(&[msg("user", "hi", vec![], None)]);
+        assert!(system.is_none());
     }
 }

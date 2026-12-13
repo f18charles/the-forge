@@ -37,6 +37,7 @@ interface SessionInfo {
   role: Role;
   state: SessionState;
   model: string;
+  provider: string;
   progress: number; // 0..1
   stepLabel: string;
   startedAt: number;
@@ -99,6 +100,7 @@ interface Conflict {
 type TranscriptItem =
   | { type: "userMessage"; id: string; text: string; ts: number }
   | { type: "agentMessage"; id: string; text: string; ts: number }
+  | { type: "reasoning"; id: string; text: string; ts: number }
   | {
       type: "toolCall";
       id: string;
@@ -177,9 +179,49 @@ interface ArchGraph {
   edges: ArchEdge[];
 }
 
+interface ModelRef {
+  provider: string;
+  model: string;
+}
 interface ModelSettings {
-  architect: string;
-  builder: string;
+  architect: ModelRef;
+  builder: ModelRef;
+}
+type ProviderKind = "openai" | "anthropic";
+interface ModelInfo {
+  id: string;
+  name: string;
+  contextWindow: number | null;
+  supportsTools: boolean;
+  supportsReasoning: boolean;
+}
+interface ProviderConfig {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  baseUrl: string;
+  headers: Record<string, string>;
+  models: ModelInfo[];
+  apiKeySet: boolean;
+}
+type ProviderErrorKind =
+  | "auth"
+  | "modelNotFound"
+  | "rateLimit"
+  | "network"
+  | "tls"
+  | "timeout"
+  | "badRequest"
+  | "server";
+interface ProviderTestResult {
+  ok: boolean;
+  latencyMs: number;
+  error?: { kind: ProviderErrorKind; message: string; hint: string };
+}
+type ReasoningLevel = "off" | "low" | "high" | "max";
+interface ReasoningSettings {
+  architect: ReasoningLevel;
+  builder: ReasoningLevel;
 }
 interface EditorSettings {
   fontSize: number;
@@ -187,10 +229,10 @@ interface EditorSettings {
   defaultView: "edit" | "changes";
 }
 interface Settings {
-  provider: "deepseek" | "anthropic" | "openai" | "ollama";
-  baseUrl: string;
-  apiKeySet: boolean;
+  provider: string; // default provider id
+  providers: ProviderConfig[];
   models: ModelSettings;
+  reasoning: ReasoningSettings;
   sessionBudgetUsd: number;
   gateMode: GateMode;
   rereadContext: boolean;
@@ -247,7 +289,9 @@ with camelCase keys. All commands return `Result<T, ForgeError>`.
 | termClose | { processId } | void |
 | getSettings | — | Settings |
 | saveSettings | { settings } | Settings |
-| setApiKey | { key } | void |
+| setApiKey | { providerId, key } | Settings |
+| testProvider | { providerId, modelId } | ProviderTestResult |
+| listModels | { providerId } | ModelInfo[] |
 
 ## Events (core to UI)
 

@@ -89,9 +89,12 @@ export interface AppState {
 
 const emptySettings: Settings = {
   provider: "deepseek",
-  baseUrl: "https://api.deepseek.com",
-  apiKeySet: false,
-  models: { architect: "deepseek-pro", builder: "deepseek-flash" },
+  providers: [],
+  models: {
+    architect: { provider: "deepseek", model: "deepseek-v4-pro" },
+    builder: { provider: "deepseek", model: "deepseek-flash" },
+  },
+  reasoning: { architect: "high", builder: "off" },
   sessionBudgetUsd: 5,
   gateMode: "hard",
   rereadContext: true,
@@ -120,7 +123,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   conflicts: [],
   processes: [],
   errors: [],
-  usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+  usage: { inputTokens: 0, outputTokens: 0, costUsd: 0, estimated: false },
   context: initialEmptyContext,
   settings: emptySettings,
   arch: { nodes: [], edges: [] },

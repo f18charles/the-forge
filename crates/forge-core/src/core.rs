@@ -1,7 +1,7 @@
 use crate::bus::EventBus;
 use crate::git::git_info;
 use crate::project::Project;
-use crate::settings::{get_api_key, load_settings, save_settings, set_api_key};
+use crate::settings::{get_api_key, load_settings, populate_key_state, save_settings, set_api_key};
 use crate::watcher::WatcherHandle;
 use forge_agents::runner::ConflictDecisionPayload;
 use forge_agents::{build_provider, Budget, RunnerDeps, SessionRunner, Store};
@@ -11,8 +11,8 @@ use forge_index::{ProjectIndex, Rules};
 use forge_overlay::Overlay;
 use forge_protocol::{
     ArchGraph, Conflict, ConflictDecision, ConflictStatus, CoreEvent, DirEntry, ErrorItem,
-    ErrorSource, FileContent, FileDiff, ForgeError, ForgeResult, PendingFile, Role, SessionInfo,
-    SessionState, Settings, Snapshot,
+    ErrorSource, FileContent, FileDiff, ForgeError, ForgeResult, ModelInfo, PendingFile,
+    ProviderTestResult, Role, SessionInfo, SessionState, Settings, Snapshot,
 };
 use forge_term::TermManager;
 use std::collections::HashMap;
@@ -232,8 +232,6 @@ impl Core {
     pub async fn send_prompt(self: &Arc<Self>, session_id: &str, text: &str) -> ForgeResult<()> {
         self.require_state()?;
         let settings = self.settings.lock().unwrap().clone();
-        let api_key = get_api_key();
-        let provider = build_provider(&settings, api_key)?;
 
         let guard = self.state.lock().unwrap();
         let st = guard.as_ref().unwrap();
@@ -242,6 +240,14 @@ impl Core {
             .into_iter()
             .find(|s| s.id == session_id)
             .ok_or_else(|| ForgeError::not_found(format!("session {session_id}")))?;
+
+        let provider_cfg = self
+            .provider_for(&settings, &session.provider)
+            .ok_or_else(|| {
+                ForgeError::provider(format!("unknown provider: {}", session.provider))
+            })?;
+        let api_key = get_api_key(&provider_cfg.id);
+        let provider = build_provider(&provider_cfg, api_key)?;
 
         let budget = self.budget.clone();
         let bus_sender = self.bus.sender();
@@ -453,15 +459,71 @@ impl Core {
         self.settings.lock().unwrap().clone()
     }
 
-    pub async fn save_settings(&self, s: Settings) -> ForgeResult<Settings> {
+    fn provider_for(
+        &self,
+        settings: &Settings,
+        provider_id: &str,
+    ) -> Option<forge_protocol::ProviderConfig> {
+        let id = if provider_id.is_empty() { &settings.provider } else { provider_id };
+        settings
+            .providers
+            .iter()
+            .find(|p| p.id == id)
+            .or_else(|| settings.providers.iter().find(|p| p.id == settings.provider))
+            .cloned()
+    }
+
+    pub async fn test_provider(
+        &self,
+        provider_id: &str,
+        model_id: &str,
+    ) -> ForgeResult<ProviderTestResult> {
+        let settings = self.settings.lock().unwrap().clone();
+        let cfg = settings
+            .providers
+            .iter()
+            .find(|p| p.id == provider_id)
+            .cloned()
+            .ok_or_else(|| ForgeError::not_found(format!("unknown provider: {provider_id}")))?;
+        let key = get_api_key(provider_id);
+        Ok(forge_agents::providers::diagnostics::test_connection(&cfg, key, model_id).await)
+    }
+
+    pub async fn list_models(&self, provider_id: &str) -> ForgeResult<Vec<ModelInfo>> {
+        let settings = self.settings.lock().unwrap().clone();
+        let cfg = settings
+            .providers
+            .iter()
+            .find(|p| p.id == provider_id)
+            .cloned()
+            .ok_or_else(|| ForgeError::not_found(format!("unknown provider: {provider_id}")))?;
+        let key = get_api_key(provider_id);
+        forge_agents::providers::diagnostics::fetch_models(&cfg, key).await
+    }
+
+    pub async fn save_settings(&self, mut s: Settings) -> ForgeResult<Settings> {
+        populate_key_state(&mut s);
         save_settings(&s)?;
         let mut g = self.settings.lock().unwrap();
         *g = s.clone();
         Ok(s)
     }
 
-    pub fn set_api_key(&self, k: &str) -> ForgeResult<()> {
-        set_api_key(k)
+    pub fn set_api_key(&self, provider_id: &str, key: &str) -> ForgeResult<Settings> {
+        self.require_state()?;
+        let mut settings = self.settings.lock().unwrap().clone();
+        if !settings.providers.iter().any(|p| p.id == provider_id) {
+            return Err(ForgeError::not_found(format!("unknown provider: {provider_id}")));
+        }
+        set_api_key(provider_id, key)?;
+        for provider in &mut settings.providers {
+            if provider.id == provider_id {
+                provider.api_key_set = true;
+            }
+        }
+        save_settings(&settings)?;
+        *self.settings.lock().unwrap() = settings.clone();
+        Ok(settings)
     }
 
     pub fn shutdown(&self) {

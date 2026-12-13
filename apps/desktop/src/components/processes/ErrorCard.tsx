@@ -21,15 +21,23 @@ export default function ErrorCard({ error }: { error: ErrorItem }) {
 
   const action =
     error.source === "agent" && error.sessionId ? (
-      <button
-        className="text-[11px] text-primary hover:underline"
-        onClick={() => {
-          setActiveSession(error.sessionId!);
-          setMainTab("agents");
-        }}
-      >
-        Open session →
-      </button>
+      <div className="flex items-center gap-3">
+        <button
+          className="text-[11px] text-primary hover:underline"
+          onClick={() => {
+            setActiveSession(error.sessionId!);
+            setMainTab("agents");
+          }}
+        >
+          Open session →
+        </button>
+        <button
+          className="text-[11px] text-primary hover:underline"
+          onClick={() => setMainTab("settings")}
+        >
+          Open settings →
+        </button>
+      </div>
     ) : error.source === "terminal" && error.processId ? (
       <button
         className="text-[11px] text-primary hover:underline"

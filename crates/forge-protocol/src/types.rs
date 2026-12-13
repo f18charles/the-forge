@@ -1,10 +1,11 @@
+use crate::providers::ProviderConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 fn default_models() -> ModelSettings {
     ModelSettings {
-        architect: "deepseek-pro".to_string(),
-        builder: "deepseek-flash".to_string(),
+        architect: ModelRef { provider: "deepseek".to_string(), model: "deepseek-v4-pro".to_string() },
+        builder: ModelRef { provider: "deepseek".to_string(), model: "deepseek-flash".to_string() },
     }
 }
 
@@ -80,6 +81,8 @@ pub struct SessionInfo {
     pub role: Role,
     pub state: SessionState,
     pub model: String,
+    #[serde(default)]
+    pub provider: String,
     pub progress: f64,
     pub step_label: String,
     pub started_at: i64,
@@ -169,6 +172,7 @@ pub struct Conflict {
 pub enum TranscriptItem {
     UserMessage { id: String, text: String, ts: i64 },
     AgentMessage { id: String, text: String, ts: i64 },
+    Reasoning { id: String, text: String, ts: i64 },
     ToolCall {
         id: String,
         name: String,
@@ -222,6 +226,9 @@ pub struct UsageInfo {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cost_usd: f64,
+    /// True when the provider omitted usage and the numbers were estimated.
+    #[serde(default)]
+    pub estimated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -280,9 +287,54 @@ pub struct ArchGraph {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct ModelRef {
+    pub provider: String,
+    pub model: String,
+}
+
+impl ModelRef {
+    pub fn new(provider: &str, model: &str) -> Self {
+        Self { provider: provider.to_string(), model: model.to_string() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct ModelSettings {
-    pub architect: String,
-    pub builder: String,
+    pub architect: ModelRef,
+    pub builder: ModelRef,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ReasoningLevel {
+    #[default]
+    Off,
+    Low,
+    High,
+    Max,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReasoningSettings {
+    pub architect: ReasoningLevel,
+    pub builder: ReasoningLevel,
+}
+
+impl Default for ReasoningSettings {
+    fn default() -> Self {
+        Self { architect: ReasoningLevel::High, builder: ReasoningLevel::Off }
+    }
+}
+
+impl ReasoningSettings {
+    pub fn for_role(&self, role: &Role) -> ReasoningLevel {
+        match role {
+            Role::Architect => self.architect,
+            _ => self.builder,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -291,39 +343,6 @@ pub struct EditorSettings {
     pub font_size: u32,
     pub word_wrap: bool,
     pub default_view: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "String", into = "String")]
-pub enum Provider {
-    Deepseek,
-    Anthropic,
-    Openai,
-    Ollama,
-}
-
-impl From<String> for Provider {
-    /// Unknown values (old or hand-edited settings) fall back to DeepSeek.
-    fn from(value: String) -> Self {
-        match value.as_str() {
-            "anthropic" => Provider::Anthropic,
-            "openai" => Provider::Openai,
-            "ollama" => Provider::Ollama,
-            _ => Provider::Deepseek,
-        }
-    }
-}
-
-impl From<Provider> for String {
-    fn from(value: Provider) -> Self {
-        match value {
-            Provider::Deepseek => "deepseek",
-            Provider::Anthropic => "anthropic",
-            Provider::Openai => "openai",
-            Provider::Ollama => "ollama",
-        }
-        .to_string()
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,10 +367,13 @@ impl From<Theme> for String {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-    pub provider: Provider,
-    pub base_url: String,
-    pub api_key_set: bool,
+    /// Id of the provider that new sessions use by default.
+    pub provider: String,
+    #[serde(default = "crate::providers::default_providers")]
+    pub providers: Vec<ProviderConfig>,
     pub models: ModelSettings,
+    #[serde(default)]
+    pub reasoning: ReasoningSettings,
     pub session_budget_usd: f64,
     pub gate_mode: GateMode,
     pub reread_context: bool,
@@ -364,10 +386,10 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            provider: Provider::Deepseek,
-            base_url: "https://api.deepseek.com".to_string(),
-            api_key_set: false,
+            provider: "deepseek".to_string(),
+            providers: crate::providers::default_providers(),
             models: default_models(),
+            reasoning: ReasoningSettings::default(),
             session_budget_usd: 5.0,
             gate_mode: GateMode::Hard,
             reread_context: true,
@@ -377,6 +399,38 @@ impl Default for Settings {
             theme: Theme::MaterialDark,
         }
     }
+}
+
+// ---------- Provider diagnostics ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderErrorKind {
+    Auth,
+    ModelNotFound,
+    RateLimit,
+    Network,
+    Tls,
+    Timeout,
+    BadRequest,
+    Server,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderError {
+    pub kind: ProviderErrorKind,
+    pub message: String,
+    pub hint: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderTestResult {
+    pub ok: bool,
+    pub latency_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ProviderError>,
 }
 
 // ---------- Snapshot ----------
@@ -403,36 +457,42 @@ mod settings_tests {
     use super::*;
 
     #[test]
-    fn provider_and_theme_keep_their_json_names() {
-        let json = serde_json::to_value(Settings::default()).unwrap();
-        assert_eq!(json["provider"], "deepseek");
-        assert_eq!(json["theme"], "materialDark");
+    fn default_models_use_accepted_deepseek_ids() {
+        let s = Settings::default();
+        assert_eq!(s.models.architect.provider, "deepseek");
+        assert_eq!(s.models.architect.model, "deepseek-v4-pro");
+        assert_eq!(s.models.builder.model, "deepseek-flash");
     }
 
     #[test]
-    fn unknown_provider_and_theme_fall_back_to_defaults() {
+    fn reasoning_defaults_are_per_role() {
+        let s = Settings::default();
+        assert_eq!(s.reasoning.architect, ReasoningLevel::High);
+        assert_eq!(s.reasoning.builder, ReasoningLevel::Off);
+    }
+
+    #[test]
+    fn settings_without_reasoning_field_get_role_defaults() {
         let mut json = serde_json::to_value(Settings::default()).unwrap();
-        json["provider"] = serde_json::json!("some-old-provider");
-        json["theme"] = serde_json::json!("light");
+        json.as_object_mut().unwrap().remove("reasoning");
         let s: Settings = serde_json::from_value(json).unwrap();
-        assert_eq!(s.provider, Provider::Deepseek);
-        assert_eq!(s.theme, Theme::MaterialDark);
+        assert_eq!(s.reasoning.architect, ReasoningLevel::High);
+        assert_eq!(s.reasoning.builder, ReasoningLevel::Off);
     }
 
     #[test]
-    fn known_values_round_trip() {
-        for (json_name, value) in [
-            ("anthropic", Provider::Anthropic),
-            ("openai", Provider::Openai),
-            ("ollama", Provider::Ollama),
-            ("deepseek", Provider::Deepseek),
-        ] {
-            let mut json = serde_json::to_value(Settings::default()).unwrap();
-            json["provider"] = serde_json::json!(json_name);
-            let s: Settings = serde_json::from_value(json).unwrap();
-            assert_eq!(s.provider, value);
-            let back = serde_json::to_value(&s).unwrap();
-            assert_eq!(back["provider"], json_name);
-        }
+    fn settings_without_providers_get_the_presets() {
+        let mut json = serde_json::to_value(Settings::default()).unwrap();
+        json.as_object_mut().unwrap().remove("providers");
+        let s: Settings = serde_json::from_value(json).unwrap();
+        assert!(s.providers.iter().any(|p| p.id == "deepseek"));
+        assert_eq!(s.provider, "deepseek");
+    }
+
+    #[test]
+    fn theme_keeps_its_json_name() {
+        let json = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(json["theme"], "materialDark");
+        assert_eq!(json["provider"], "deepseek");
     }
 }

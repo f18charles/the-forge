@@ -11,7 +11,9 @@ import type {
   FileDiff,
   ForgeError,
   PendingFile,
+  ModelInfo,
   ProcessInfo,
+  ProviderTestResult,
   Role,
   SessionInfo,
   Settings,
@@ -69,7 +71,10 @@ export function createTauriBridge(): Bridge {
     termClose: (processId) => call("term_close", { args: { processId } }),
     getSettings: () => call("get_settings"),
     saveSettings: (settings: Settings) => call("save_settings", { args: { settings } }),
-    setApiKey: (key) => call("set_api_key", { args: { key } }),
+    setApiKey: (providerId, key) => call("set_api_key", { args: { providerId, key } }),
+    testProvider: (providerId, modelId) =>
+      call("test_provider", { args: { providerId, modelId } }),
+    listModels: (providerId) => call("list_models", { args: { providerId } }),
     async on(event: string, handler: (payload: any) => void) {
       const unlisten = await listen(event, (e) => handler(e.payload));
       return unlisten;
@@ -78,4 +83,4 @@ export function createTauriBridge(): Bridge {
 }
 
 // Type exports the tauri module uses are silenced via this tuple of used names.
-export const _phantom: [Snapshot?, SessionInfo?, PendingFile?, FileDiff?, FileContent?, DirEntry?, Conflict?, ArchGraph?, ContextStatus?, ProcessInfo?] = [];
+export const _phantom: [Snapshot?, SessionInfo?, PendingFile?, FileDiff?, FileContent?, DirEntry?, Conflict?, ArchGraph?, ContextStatus?, ProcessInfo?, ModelInfo?, ProviderTestResult?] = [];

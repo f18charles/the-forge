@@ -137,6 +137,7 @@ fn session() -> SessionInfo {
         role: Role::Backend,
         state: SessionState::Idle,
         model: "deepseek-flash".into(),
+        provider: "deepseek".into(),
         progress: 0.0,
         step_label: String::new(),
         started_at: 0,

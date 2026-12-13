@@ -2,10 +2,10 @@ use crate::state::AppState;
 use forge_protocol::{
     AcceptFileArgs, ArchGraph, Conflict, ConflictDecision, ContextStatus, CreateSessionArgs,
     DirEntry, FileContent, FileDiff, ForgeError, ListDirArgs, OpenProjectArgs,
-    PendingFile, ProcessInfo, ReadContextFileArgs, ReadFileArgs, ReorderContextFilesArgs,
-    ResolveConflictArgs, SaveSettingsArgs, SendPromptArgs, SessionIdArgs, SessionInfo,
-    SetApiKeyArgs, Settings, Snapshot, TermCloseArgs, TermInputArgs, TermOpenArgs, TermResizeArgs,
-    UpdatePendingFileArgs, WriteContextFileArgs,
+    ListModelsArgs, ModelInfo, PendingFile, ProcessInfo, ProviderTestResult, ReadContextFileArgs,
+    ReadFileArgs, ReorderContextFilesArgs, ResolveConflictArgs, SaveSettingsArgs, SendPromptArgs,
+    SessionIdArgs, SessionInfo, SetApiKeyArgs, Settings, Snapshot, TermCloseArgs, TermInputArgs,
+    TermOpenArgs, TermResizeArgs, TestProviderArgs, UpdatePendingFileArgs, WriteContextFileArgs,
 };
 use tauri::State;
 
@@ -126,8 +126,18 @@ pub async fn save_settings(state: State<'_, AppState>, args: SaveSettingsArgs) -
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn set_api_key(state: State<'_, AppState>, args: SetApiKeyArgs) -> Result<(), ForgeError> {
-    state.core.set_api_key(&args.key)
+pub async fn set_api_key(state: State<'_, AppState>, args: SetApiKeyArgs) -> Result<Settings, ForgeError> {
+    state.core.set_api_key(&args.provider_id, &args.key)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn test_provider(state: State<'_, AppState>, args: TestProviderArgs) -> Result<ProviderTestResult, ForgeError> {
+    state.core.test_provider(&args.provider_id, &args.model_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn list_models(state: State<'_, AppState>, args: ListModelsArgs) -> Result<Vec<ModelInfo>, ForgeError> {
+    state.core.list_models(&args.provider_id).await
 }
 
 macro_rules! handler {
@@ -157,6 +167,8 @@ macro_rules! handler {
             get_settings,
             save_settings,
             set_api_key,
+            test_provider,
+            list_models,
         ]
     };
 }

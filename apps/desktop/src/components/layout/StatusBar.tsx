@@ -50,7 +50,7 @@ export default function StatusBar() {
   const loaded = context.files.filter((f) => f.loaded).length;
   const total = context.files.filter((f) => f.enabled).length;
   const lang = activeFile ? languageFor(activeFile).label : "Plain Text";
-  const model = activeSession?.model ?? settings.models.architect;
+  const model = activeSession?.model ?? settings.models.architect.model;
 
   return (
     <footer className="flex items-center justify-between h-6 bg-primary text-black text-[11px] shrink-0 select-none">
@@ -84,6 +84,7 @@ export default function StatusBar() {
         <span className="px-[10px]">{model}</span>
         <span className="px-[10px]">
           {formatTokens(usage.inputTokens + usage.outputTokens)} tok ·{" "}
+          {usage.estimated ? "~" : ""}
           {formatCost(usage.costUsd)}
         </span>
         <Item onClick={() => setMainTab("settings")} className="pr-3">
