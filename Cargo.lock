@@ -1193,6 +1193,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-workbench"
+version = "0.1.0"
+dependencies = [
+ "forge-overlay",
+ "forge-protocol",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tempfile",
+]
+
+[[package]]
 name = "form_urlencoded"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
