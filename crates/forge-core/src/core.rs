@@ -140,25 +140,27 @@ impl Core {
         let pending = st.overlay.lock().unwrap().list();
         let context = ContextGate::new(st.project.root.clone()).status()?;
         let arch = st.index.lock().unwrap().to_arch_graph(&st.rules, &[]);
+        let git = git_info(&st.project.root);
+        let mut conflicts_list: Vec<Conflict> =
+            st.conflicts.lock().unwrap().values().cloned().collect();
+        conflicts_list.sort_by_key(|c| c.created_at);
+        let processes = self.term.list();
+        let usage = self.budget.lock().unwrap().usage();
+        let settings = self.settings.lock().unwrap().clone();
         Ok(Snapshot {
             project_root: Some(st.project.root.to_string_lossy().to_string()),
             project_name: st.project.name.clone(),
-            git: git_info(&st.project.root),
+            git,
             sessions,
             transcripts,
             pending,
-            conflicts: {
-                let mut list: Vec<Conflict> =
-                    st.conflicts.lock().unwrap().values().cloned().collect();
-                list.sort_by_key(|c| c.created_at);
-                list
-            },
-            processes: self.term.list(),
+            conflicts: conflicts_list,
+            processes,
             errors: Vec::new(),
-            usage: self.budget.lock().unwrap().usage(),
-            usage_breakdown: self.budget.lock().unwrap().usage().breakdown,
+            usage_breakdown: usage.breakdown.clone(),
+            usage,
             context,
-            settings: self.settings.lock().unwrap().clone(),
+            settings,
             arch,
         })
     }
