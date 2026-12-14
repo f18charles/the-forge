@@ -7,6 +7,12 @@
     "build": "pnpm --filter desktop tauri build",
     "ui": "pnpm --filter desktop dev:ui",
     "lint": "pnpm --filter desktop lint",
-    "test:rust": "cargo test --workspace"
-  }
+    "test:rust": "cargo test --workspace",
+    "check-case": "node scripts/check-case.mjs"
+  },
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=10"
+  },
+  "packageManager": "pnpm@12.23.0"
 }
