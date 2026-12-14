@@ -85,3 +85,43 @@
   `Settings.terminal.defaultProfile` picks the default (first profile when empty).
 - Workbench terminal header has a profile dropdown; Playwright covers default
   profile, two tabs, resize, Ctrl+C input and pre-mount output replay.
+
+## W3 — File operations and saving (user actions only)
+
+- `forge-core::userfs` + protocol commands `fsCreateFile`, `fsCreateDir`,
+  `fsRename`, `fsDelete`, `fsCopy`, `fsWriteFile`, `fsReveal`; all paths go
+  through `safe_join` and refuse `.forge/**` / `.git/**` (message points to the
+  Architecture tab). Delete uses the `trash` crate; when the OS trash is
+  unavailable it returns a clear error and the UI confirms a permanent delete.
+- `fsWriteFile` takes an optional `expectedHash`; a mismatch returns
+  `hashMismatch`, and the workbench file provider shows a save-conflict error.
+- Every user op appends a `UserFileOp` audit entry (op + path, never content).
+- Workbench `file:` provider is writable (write/delete/rename/copy/mkdir) with
+  open-file hash tracking and external change notifications from `fs_changed`.
+- File menu / command service: New File, New Folder, Rename, Delete, Copy As,
+  Reveal, Save. (Explorer context-menu contributions are not wired yet; noted
+  as a follow-up.)
+- Tests: `forge-core` userfs temp-dir tests (create/rename/delete/escape/
+  `.forge` rejection/hash conflict/trash fallback); Playwright creates a file,
+  types, saves with Ctrl+S, renames and deletes it.
+
+## W4 — `.forge` handling (trust requirement)
+
+- `.forge/**` is hidden from the workbench file provider (`fs_stat`/`fs_read_dir`
+  skip it, `fs_read_file` refuses with "Edit project rules in the Architecture
+  tab"). Core `list_dir` already hides `.forge`, `.git`, `node_modules`,
+  `target`; search excludes it in W5.
+- `.forge/**` is **always** protected in `write_file::protected_rule`; the
+  `protectedPaths` setting only adds patterns and cannot remove it. Agent edits
+  there raise the approval conflict card with `ruleSource: "protectedPaths"`.
+- Shell rule guard: `forge-agents::rules_guard` snapshots `.forge/context/**`,
+  `.forge/rules.toml`, `.forge/context.toml` before and after every executed
+  shell command (auto-approved, user-approved in runner, and tool path). Any
+  byte change is reverted immediately, audited as `RulesModified`, and raised
+  as a `projectRulesChanged` conflict card containing the attempted unified
+  diff and a Revert/review flow. Tests prove a fake command editing
+  `.forge/rules.toml` is caught, the file is restored and `run_command` turns
+  into a conflict.
+- Known gap: the workbench explorer context menu does not yet expose file ops
+  (File menu commands do); context docs editor reuses the desktop Architecture
+  panel in W7.

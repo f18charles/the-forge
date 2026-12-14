@@ -4,6 +4,7 @@ pub mod agent;
 pub mod budget;
 pub mod prompt;
 pub mod providers;
+pub mod rules_guard;
 pub mod runner;
 pub mod store;
 pub mod tools;

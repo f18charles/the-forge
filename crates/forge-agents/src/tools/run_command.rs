@@ -50,11 +50,19 @@ pub async fn run(deps: &ToolDeps, args: &serde_json::Value) -> ToolOutcome {
         });
     }
 
-    match deps
+    let before = crate::rules_guard::snapshot(&deps.root);
+    let result = deps
         .term
         .run_to_completion(cmd, Duration::from_secs(120))
-        .await
-    {
+        .await;
+    let conflict = {
+        let mut guard = deps.audit.lock().ok();
+        crate::rules_guard::guard_after_command(&deps.root, &before, guard.as_deref_mut())
+    };
+    if let Some(conflict) = conflict {
+        return ToolOutcome::NeedsUser(conflict);
+    }
+    match result {
         Ok(r) => {
             let code = r
                 .exit_code

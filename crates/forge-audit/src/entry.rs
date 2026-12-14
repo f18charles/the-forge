@@ -13,6 +13,8 @@ pub enum AuditKind {
     ConflictRaised,
     ConflictResolved,
     CommandApproved,
+    UserFileOp,
+    RulesModified,
     Warning,
 }
 

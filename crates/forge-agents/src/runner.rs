@@ -540,6 +540,25 @@ impl SessionRunner {
             );
         }
 
+        if conflict.rule == "projectRulesChanged" {
+            let content = match payload.decision {
+                ConflictDecision::Approve => {
+                    "user acknowledged the attempted rule change; project rules were restored"
+                        .to_string()
+                }
+                ConflictDecision::Keep => "project rules kept; changes stayed reverted".to_string(),
+                ConflictDecision::Discuss => {
+                    self.set_state(SessionState::WaitingForUser, "discussing", 0.5);
+                    return Ok(Some((
+                        "user wants to discuss the attempted rule change; nothing proceeds until they reply".to_string(),
+                        true,
+                    )));
+                }
+            };
+            self.set_state(SessionState::Running, "resuming", 0.6);
+            return Ok(Some((content, false)));
+        }
+
         let content = match payload.decision {
             ConflictDecision::Approve => {
                 if conflict.rule_source == "shell" {
@@ -555,12 +574,30 @@ impl SessionRunner {
                             serde_json::json!({"command": cmd}),
                         );
                     }
+                    let before = crate::rules_guard::snapshot(&self.deps.root);
                     let result = self
                         .deps
                         .tool_deps
                         .term
                         .run_to_completion(&cmd, Duration::from_secs(120))
                         .await;
+                    let rules_conflict = {
+                        let mut audit = self.deps.tool_deps.audit.lock().ok();
+                        crate::rules_guard::guard_after_command(
+                            &self.deps.root,
+                            &before,
+                            audit.as_deref_mut(),
+                        )
+                    };
+                    if let Some(mut c) = rules_conflict {
+                        c.session_id = sid.to_string();
+                        let _ = self.deps.bus.send(CoreEvent::ConflictRaised(c.clone()));
+                        self.append_item(TranscriptItem::ConflictRaised {
+                            id: Uuid::new_v4().to_string(),
+                            conflict_id: c.id,
+                            ts: now_ms(),
+                        });
+                    }
                     match result {
                         Ok(r) => {
                             let code = r

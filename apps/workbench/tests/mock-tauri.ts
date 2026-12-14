@@ -13,6 +13,8 @@ export function installMockTauri(): void {
     ["package.json", '{ "name": "demo", "private": true }\n'],
     ["src/main.ts", "export const answer: number = 42\nconsole.log(answer)\n"],
     ["src/notes.md", "# Notes\n\nAn existing editable file.\n"],
+    [".forge/rules.toml", "mode = \"hard\"\n"],
+    [".forge/context/AGENTS.md", "# Rule\n"],
   ]);
 
   type Kind = "new" | "modified" | "deleted";
@@ -138,6 +140,8 @@ export function installMockTauri(): void {
       names.set(name, names.get(name) === true || slash !== -1);
     }
     if (!rel) names.set("src", true);
+    names.delete(".forge");
+    names.delete(".git");
     return [...names.entries()]
       .map(([name, isDir]) => ({ name, isDir }))
       .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));

@@ -193,4 +193,16 @@ test.describe.serial("Forge workbench shell (W1)", () => {
     await expect.poll(() => disk("notes/renamed.md")).toBeNull();
     await page.screenshot({ path: `${SHOTS}13-file-ops.png` });
   });
+
+  test(".forge stays hidden from the file view (W4)", async ({ page }) => {
+    await boot(page);
+    await expect(page.locator("#wb-sidebar")).toContainText("AGENTS.md");
+    await expect(page.locator("#wb-sidebar")).not.toContainText(".forge");
+    await page.locator("#wb-editor").click();
+    await page.keyboard.press("Control+p");
+    await expect(page.locator(".quick-input-widget")).toBeVisible();
+    await page.locator(".quick-input-widget input").fill(".forge");
+    await expect(page.locator(".quick-input-widget")).not.toContainText("rules.toml");
+    await page.keyboard.press("Escape");
+  });
 });

@@ -28,30 +28,25 @@ pub async fn run(deps: &ToolDeps, session_id: &str, args: &serde_json::Value) ->
         return ToolOutcome::Err("missing content".to_string());
     };
 
-    // (1) protected path check.
-    for pat in &deps.settings.protected_paths {
-        if let Ok(g) = globset::Glob::new(pat) {
-            let m = g.compile_matcher();
-            if m.is_match(path) {
-                return ToolOutcome::NeedsUser(Conflict {
-                    id: format!("protected-{}", uuid::Uuid::new_v4()),
-                    session_id: session_id.to_string(),
-                    rule_source: "protectedPaths".to_string(),
-                    rule: format!("protected path: {pat}"),
-                    description: format!("Agent wants to edit protected file {path}."),
-                    evidence: vec![path.to_string()],
-                    proposed_flow: vec![
-                        "Approve editing this protected file".to_string(),
-                        "Keep it unchanged".to_string(),
-                    ],
-                    reasoning: String::new(),
-                    status: ConflictStatus::Open,
-                    created_at: chrono_now_ms(),
-                });
-            }
-        }
+    // (1) protected path check. `.forge/**` is always protected and cannot be
+    // removed by settings (spec 13 W4).
+    if let Some(rule) = protected_rule(&deps.settings, path) {
+        return ToolOutcome::NeedsUser(Conflict {
+            id: format!("protected-{}", uuid::Uuid::new_v4()),
+            session_id: session_id.to_string(),
+            rule_source: "protectedPaths".to_string(),
+            rule,
+            description: format!("Agent wants to edit protected file {path}."),
+            evidence: vec![path.to_string()],
+            proposed_flow: vec![
+                "Approve editing this protected file".to_string(),
+                "Keep it unchanged".to_string(),
+            ],
+            reasoning: String::new(),
+            status: ConflictStatus::Open,
+            created_at: chrono_now_ms(),
+        });
     }
-
     // (2) Stage.
     let pending = match deps.overlay.lock() {
         Ok(mut ov) => match ov.stage(path, content.to_string(), session_id) {
@@ -103,6 +98,22 @@ pub async fn run(deps: &ToolDeps, session_id: &str, args: &serde_json::Value) ->
         "staged for review: {} (+{} −{})",
         path, pending.additions, pending.deletions
     ))
+}
+
+/// Returns the rule label when the path is protected. `.forge/**` is built in.
+pub fn protected_rule(settings: &forge_protocol::Settings, path: &str) -> Option<String> {
+    let lower = path.replace('\\', "/").to_ascii_lowercase();
+    if lower == ".forge" || lower.starts_with(".forge/") {
+        return Some("protected path: .forge/** (always protected)".to_string());
+    }
+    for pat in &settings.protected_paths {
+        if let Ok(g) = globset::Glob::new(pat) {
+            if g.compile_matcher().is_match(path) {
+                return Some(format!("protected path: {pat}"));
+            }
+        }
+    }
+    None
 }
 
 fn chrono_now_ms() -> i64 {
