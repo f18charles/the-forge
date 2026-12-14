@@ -141,3 +141,19 @@
   `ForgeSearch.tsx` call the new commands, show a `staged` chip and open the
   file (or staged diff). The native VS Code Quick Open remains available via
   command palette. Playwright covers quick open, text search and staged marker.
+
+## W6 — Keybindings and layered settings
+
+- `forge-core::layers` merges user `<config>/forge/settings.json` with project
+  `.forge/settings.json` for the `editor`, `terminal` and `files` namespaces;
+  project keys win. Project files are filtered to those namespaces only and
+  every security/trust key (`approveShellCommands`, `protectedPaths`,
+  `gateMode`, `hooks`, `mcp`, `commands`, ...) is stripped recursively — a
+  cloned repo cannot enable shell approval/hooks/MCP/commands or remove .forge
+  protection. Tests cover both.
+- `load_keybindings` merges user `keybindings.json` with read-only project
+  `.forge/keybindings.json`, project entries overriding the same key.
+- Workspace trust stays enabled in the workbench config.
+- Known gap: the workbench configuration/keybinding editor UI is not yet wired
+  to `layers` (the Rust API and tests are); VS Code's default keymap is active
+  through the keybindings service override.

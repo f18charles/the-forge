@@ -3,6 +3,7 @@
 pub mod bus;
 pub mod core;
 pub mod git;
+pub mod layers;
 pub mod project;
 pub mod search;
 pub mod settings;
