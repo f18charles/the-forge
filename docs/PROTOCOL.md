@@ -229,6 +229,10 @@ interface EditorSettings {
   defaultView: "edit" | "changes";
 }
 interface ShellProfile { id: string; name: string; path: string; args: string[] }
+interface SearchFile { path: string; staged: boolean }
+interface SearchFilesResult { files: SearchFile[]; truncated: boolean }
+interface TextMatch { path: string; line: number; column: number; text: string; staged: boolean }
+interface SearchTextResult { matches: TextMatch[]; truncated: boolean }
 interface TerminalSettings { defaultProfile: string }
 interface Settings {
   provider: string; // default provider id
@@ -295,6 +299,8 @@ with camelCase keys. All commands return `Result<T, ForgeError>`.
 | fsCopy | { from, to } | void |
 | fsWriteFile | { path, content, expectedHash? } | string (new hash) |
 | fsReveal | { path } | void |
+| searchFiles | { query, limit? } | SearchFilesResult |
+| searchText | { pattern, regex, caseSensitive, include?, exclude?, limit? } | SearchTextResult |
 | termInput | { processId, data } | void |
 | termResize | { processId, cols, rows } | void |
 | termClose | { processId } | void |

@@ -75,6 +75,18 @@ export function createTauriBridge(): Bridge {
     fsWriteFile: (path, content, expectedHash) =>
       call("fs_write_file", { args: { path, content, expectedHash } }),
     fsReveal: (path) => call("fs_reveal", { args: { path } }),
+    searchFiles: (query, limit = 200) => call("search_files", { args: { query, limit } }),
+    searchText: (args) =>
+      call("search_text", {
+        args: {
+          pattern: args.pattern,
+          regex: args.regex ?? false,
+          caseSensitive: args.caseSensitive ?? false,
+          include: args.include,
+          exclude: args.exclude,
+          limit: args.limit ?? 200,
+        },
+      }),
     termInput: (processId, data) => call("term_input", { args: { processId, data } }),
     termResize: (processId, cols, rows) =>
       call("term_resize", { args: { processId, cols, rows } }),

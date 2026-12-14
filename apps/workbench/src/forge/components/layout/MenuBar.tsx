@@ -95,7 +95,8 @@ export default function MenuBar() {
           },
           { label: "Settings", shortcut: "Ctrl+,", action: () => setMainTab("settings") },
           { label: "", separator: true },
-          { label: "Quick Open…", shortcut: "Ctrl+P", action: () => void executeCommand("workbench.action.quickOpen") },
+          { label: "Quick Open…", shortcut: "Ctrl+P", action: () => void executeCommand("forge.search.files") },
+          { label: "Search Text…", shortcut: "Ctrl+Shift+F", action: () => void executeCommand("forge.search.text") },
           { label: "Toggle panel", shortcut: "", action: () => void executeCommand("workbench.action.togglePanel") },
           { label: "Toggle terminal", shortcut: "Ctrl+`", action: () => toggleTerminal() },
         ];

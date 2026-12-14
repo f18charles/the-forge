@@ -187,4 +187,6 @@ pub const COMMAND_NAMES: &[&str] = &[
     "fs_copy",
     "fs_write_file",
     "fs_reveal",
+    "search_files",
+    "search_text",
 ];

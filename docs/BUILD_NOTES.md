@@ -125,3 +125,19 @@
 - Known gap: the workbench explorer context menu does not yet expose file ops
   (File menu commands do); context docs editor reuses the desktop Architecture
   panel in W7.
+
+## W5 — Search and Quick Open
+
+- `forge-core::search`: `searchFiles { query, limit }` and `searchText
+  { pattern, regex, caseSensitive, include?, exclude?, limit }` using `ignore`
+  (respects .gitignore) plus `globset`/`regex`. `.forge`, `.git`,
+  `node_modules`, `target` are always excluded; results cap at 5,000 with
+  `truncated`; staged overlay content replaces disk content and is marked
+  `staged: true`.
+- Commands wired in both Tauri shells and the bridge; unit tests cover path
+  matching, regex/case handling, include/exclude globs, gitignore and staged
+  markers.
+- Workbench UI: Forge Quick Open (Ctrl+P) and Search Text (Ctrl+Shift+F) in
+  `ForgeSearch.tsx` call the new commands, show a `staged` chip and open the
+  file (or staged diff). The native VS Code Quick Open remains available via
+  command palette. Playwright covers quick open, text search and staged marker.

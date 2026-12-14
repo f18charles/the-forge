@@ -406,6 +406,32 @@ pub async fn fs_reveal(state: State<'_, AppState>, args: FsRevealArgs) -> Result
     state.core.fs_reveal(&args.path).await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+pub async fn search_files(
+    state: State<'_, AppState>,
+    args: SearchFilesArgs,
+) -> Result<forge_protocol::SearchFilesResult, ForgeError> {
+    state.core.search_files(&args.query, args.limit).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn search_text(
+    state: State<'_, AppState>,
+    args: SearchTextArgs,
+) -> Result<forge_protocol::SearchTextResult, ForgeError> {
+    state
+        .core
+        .search_text(
+            &args.pattern,
+            args.regex,
+            args.case_sensitive,
+            args.include.as_deref(),
+            args.exclude.as_deref(),
+            args.limit,
+        )
+        .await
+}
+
 macro_rules! handler {
     () => {
         tauri::generate_handler![
@@ -450,6 +476,8 @@ macro_rules! handler {
             fs_copy,
             fs_write_file,
             fs_reveal,
+            search_files,
+            search_text,
         ]
     };
 }

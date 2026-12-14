@@ -205,4 +205,35 @@ test.describe.serial("Forge workbench shell (W1)", () => {
     await expect(page.locator(".quick-input-widget")).not.toContainText("rules.toml");
     await page.keyboard.press("Escape");
   });
+
+  test("search: quick open, text search and staged markers (W5)", async ({ page }) => {
+    await boot(page);
+    await page.keyboard.press("Control+p");
+    await expect(page.getByTestId("forge-quick-open")).toBeVisible();
+    await page.locator('[data-testid="forge-quick-open"] input').fill("AGENTS");
+    await expect(page.getByTestId("forge-quick-open")).toContainText("AGENTS.md");
+
+    // Stage a file in the overlay; it appears in quick open with a staged chip.
+    await page.evaluate(async () => {
+      await (window as any).__TAURI_INTERNALS__.invoke("dev_stage_file", {
+        path: "src/new-staged.ts",
+        content: "const stagedNeedle = 1\n",
+      });
+    });
+    await page.locator('[data-testid="forge-quick-open"] input').fill("staged");
+    await expect(page.getByTestId("forge-quick-open")).toContainText("src/new-staged.ts");
+    await expect(page.getByTestId("forge-quick-open")).toContainText("staged");
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("Control+Shift+f");
+    await expect(page.getByTestId("forge-text-search")).toBeVisible();
+    await page.locator('[data-testid="forge-text-search"] input:not([type="checkbox"])').fill("Context gate");
+    await expect(page.getByTestId("forge-text-search")).toContainText("AGENTS.md:3");
+    await page.locator('[data-testid="forge-text-search"] input:not([type="checkbox"])').fill("stagedNeedle");
+    await expect(page.getByTestId("forge-text-search")).toContainText("src/new-staged.ts:1");
+    await expect(page.getByTestId("forge-text-search")).toContainText("staged");
+    await page.screenshot({ path: `${SHOTS}14-search.png` });
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("forge-text-search")).toHaveCount(0);
+  });
 });

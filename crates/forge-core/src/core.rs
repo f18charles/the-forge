@@ -762,6 +762,65 @@ impl Core {
         crate::userfs::reveal(&st.project.root, path)
     }
 
+    fn staged_view(st: &ProjectState) -> std::collections::BTreeMap<String, String> {
+        let mut out = std::collections::BTreeMap::new();
+        if let Ok(ov) = st.overlay.lock() {
+            for p in ov.list() {
+                if p.kind == forge_protocol::ChangeKind::Deleted {
+                    continue;
+                }
+                if let Ok(Some(content)) = ov.read_through(&p.path) {
+                    out.insert(p.path, content);
+                }
+            }
+        }
+        out
+    }
+
+    pub async fn search_files(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> ForgeResult<forge_protocol::SearchFilesResult> {
+        self.require_state()?;
+        let guard = self.state.lock().unwrap();
+        let st = guard.as_ref().unwrap();
+        let staged = Self::staged_view(st);
+        Ok(crate::search::search_files(
+            &st.project.root,
+            query,
+            limit,
+            &staged,
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn search_text(
+        &self,
+        pattern: &str,
+        regex: bool,
+        case_sensitive: bool,
+        include: Option<&str>,
+        exclude: Option<&str>,
+        limit: usize,
+    ) -> ForgeResult<forge_protocol::SearchTextResult> {
+        self.require_state()?;
+        let guard = self.state.lock().unwrap();
+        let st = guard.as_ref().unwrap();
+        let staged = Self::staged_view(st);
+        crate::search::search_text(
+            &st.project.root,
+            pattern,
+            regex,
+            case_sensitive,
+            include,
+            exclude,
+            limit,
+            &staged,
+        )
+        .map_err(ForgeError::invalid)
+    }
+
     pub fn shutdown(&self) {
         self.term.shutdown();
     }

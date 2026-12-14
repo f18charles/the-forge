@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import TopBar from "@/components/layout/TopBar";
 import ResizeHandles from "@/components/layout/ResizeHandles";
 import SettingsPage from "@/components/settings/SettingsPage";
@@ -7,6 +7,7 @@ import { initBridge } from "@/store/subscribe";
 import { useAppStore } from "@/store/useAppStore";
 import { bootWorkbench } from "./workbench";
 import { reportError } from "./bridge";
+import ForgeSearch, { openSearch, type SearchMode } from "./ForgeSearch";
 
 type Tab = "agents" | "files" | "arch";
 
@@ -21,6 +22,7 @@ export default function App() {
   const setMainTab = useAppStore((s) => s.setMainTab);
   const projectRoot = useAppStore((s) => s.projectRoot);
   const toggleTerminal = useAppStore((s) => s.toggleTerminal);
+  const [searchMode, setSearchMode] = useState<SearchMode | null>(null);
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -39,15 +41,29 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const onSearch = (e: Event) => setSearchMode((e as CustomEvent<SearchMode>).detail);
+    window.addEventListener("forge-search", onSearch);
+    return () => window.removeEventListener("forge-search", onSearch);
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key === "`") {
         e.preventDefault();
         toggleTerminal();
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        e.stopPropagation();
+        openSearch("files");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        e.stopPropagation();
+        openSearch("text");
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [toggleTerminal]);
 
   useEffect(() => {
@@ -109,6 +125,7 @@ export default function App() {
       </div>
 
       <TerminalDrawer />
+      {searchMode && <ForgeSearch mode={searchMode} onClose={() => setSearchMode(null)} />}
       <div id="wb-status" className="wb-status" />
     </div>
   );

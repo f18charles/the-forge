@@ -40,6 +40,7 @@ import { StatusbarAlignment } from "@codingame/monaco-vscode-api/vscode/vs/workb
 import { fsStat, listStaged, reportError, reportReady, workspaceRoot } from "./bridge";
 import { WritableFileSystemProvider, StagedFileSystemProvider } from "./fileProvider";
 import { registerFileCommands } from "./fileOps";
+import { openSearch } from "./ForgeSearch";
 import { listen } from "@tauri-apps/api/event";
 import { useAppStore } from "@/store/useAppStore";
 import { selectErrorCounts, selectPendingCount, selectRunningAgents } from "@/store/selectors";
@@ -189,6 +190,8 @@ async function registerForgeCommands(): Promise<void> {
     ["forge.openTab.files", () => store().setMainTab("files")],
     ["forge.openTab.arch", () => store().setMainTab("arch")],
     ["forge.stopAll", () => store().stopAll()],
+    ["forge.search.files", () => openSearch("files")],
+    ["forge.search.text", () => openSearch("text")],
   ];
   for (const [id, run] of commands) {
     try {

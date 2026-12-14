@@ -4,6 +4,7 @@ pub mod bus;
 pub mod core;
 pub mod git;
 pub mod project;
+pub mod search;
 pub mod settings;
 pub mod shell_profiles;
 pub mod userfs;

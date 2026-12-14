@@ -283,6 +283,60 @@ export function installMockTauri(): void {
       }
       case "fs_reveal":
         return null;
+      case "search_files": {
+        const q = String(a.query ?? "").toLowerCase();
+        const limit = Number(a.limit ?? 200);
+        const stagedPaths = new Set(staged.keys());
+        const all = new Set([...disk.keys(), ...staged.keys()]);
+        const visible = [...all].filter(
+          (p) => !p.startsWith(".forge/") && !p.startsWith(".git/") && !p.startsWith("node_modules/") && !p.startsWith("target/"),
+        );
+        const files = visible
+          .filter((p) => p.toLowerCase().includes(q))
+          .sort()
+          .slice(0, limit)
+          .map((path) => ({ path, staged: stagedPaths.has(path) }));
+        return { files, truncated: visible.filter((p) => p.toLowerCase().includes(q)).length > limit };
+      }
+      case "search_text": {
+        const pattern = String(a.pattern ?? "");
+        const limit = Number(a.limit ?? 200);
+        const flags = a.caseSensitive ? "" : "i";
+        let re: RegExp;
+        try {
+          re = new RegExp(a.regex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
+        } catch (e) {
+          throw { code: "invalid", message: String(e) };
+        }
+        const matches: any[] = [];
+        const all = new Set([...disk.keys(), ...staged.keys()]);
+        for (const path of [...all].sort()) {
+          if (
+            path.startsWith(".forge/") ||
+            path.startsWith(".git/") ||
+            path.startsWith("node_modules/") ||
+            path.startsWith("target/")
+          ) {
+            continue;
+          }
+          const entry = staged.get(path);
+          const content = entry ? entry.content : disk.get(path)!;
+          const isStaged = Boolean(entry);
+          content.split("\n").forEach((line, i) => {
+            const m = re.exec(line);
+            if (m) {
+              matches.push({
+                path,
+                line: i + 1,
+                column: m.index + 1,
+                text: line,
+                staged: isStaged,
+              });
+            }
+          });
+        }
+        return { matches: matches.slice(0, limit), truncated: matches.length > limit };
+      }
       case "create_session": {
         const info = {
           id: `s-${++callbackId}`,

@@ -14,6 +14,8 @@ import type {
   SessionInfo,
   Settings,
   ShellProfile,
+  SearchFilesResult,
+  SearchTextResult,
   Snapshot,
 } from "@/types/protocol";
 import { createTauriBridge } from "./tauri";
@@ -47,6 +49,15 @@ export interface Bridge {
   fsCopy(from: string, to: string): Promise<void>;
   fsWriteFile(path: string, content: string, expectedHash?: string): Promise<string>;
   fsReveal(path: string): Promise<void>;
+  searchFiles(query: string, limit?: number): Promise<SearchFilesResult>;
+  searchText(args: {
+    pattern: string;
+    regex?: boolean;
+    caseSensitive?: boolean;
+    include?: string;
+    exclude?: string;
+    limit?: number;
+  }): Promise<SearchTextResult>;
   termInput(processId: string, data: string): Promise<void>;
   termResize(processId: string, cols: number, rows: number): Promise<void>;
   termClose(processId: string): Promise<void>;

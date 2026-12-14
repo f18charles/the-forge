@@ -171,6 +171,25 @@ export interface ModelSettings {
   architect: ModelRef;
   builder: ModelRef;
 }
+export interface SearchFile {
+  path: string;
+  staged: boolean;
+}
+export interface SearchFilesResult {
+  files: SearchFile[];
+  truncated: boolean;
+}
+export interface TextMatch {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+  staged: boolean;
+}
+export interface SearchTextResult {
+  matches: TextMatch[];
+  truncated: boolean;
+}
 export interface ShellProfile {
   id: string;
   name: string;

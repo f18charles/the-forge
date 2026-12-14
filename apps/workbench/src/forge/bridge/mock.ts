@@ -254,6 +254,27 @@ export function createMockBridge(): Bridge {
       return hash(content);
     },
     async fsReveal(_path: string) {},
+    async searchFiles(query: string, limit = 200) {
+      const q = query.toLowerCase();
+      const files = Object.keys(snap.pending.length ? { ...fileContents, ...Object.fromEntries(snap.pending.map((p) => [p.path, ""])) } : fileContents)
+        .filter((p) => p.toLowerCase().includes(q))
+        .slice(0, limit)
+        .map((path) => ({ path, staged: snap.pending.some((p) => p.path === path) }));
+      return { files, truncated: false };
+    },
+    async searchText(args: { pattern: string; regex?: boolean; caseSensitive?: boolean; limit?: number }) {
+      const limit = args.limit ?? 200;
+      const needle = args.pattern;
+      const re = new RegExp(args.regex ? needle : needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), args.caseSensitive ? "" : "i");
+      const matches: { path: string; line: number; column: number; text: string; staged: boolean }[] = [];
+      for (const [path, content] of Object.entries(fileContents)) {
+        content.split("\n").forEach((text, i) => {
+          const m = re.exec(text);
+          if (m) matches.push({ path, line: i + 1, column: m.index + 1, text, staged: snap.pending.some((p) => p.path === path) });
+        });
+      }
+      return { matches: matches.slice(0, limit), truncated: matches.length > limit };
+    },
     async termOpen(label: string, command: string, profileId?: string) {
       const p: ProcessInfo = {
         id: `p-${Date.now()}`,
