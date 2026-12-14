@@ -1,0 +1,226 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #1e1e1e;
+  color: #cccccc;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.chrome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px;
+  flex: none;
+  background: #252526;
+  border-bottom: 1px solid #333;
+}
+
+.logo {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #dcdcdc;
+}
+
+.chrome button {
+  background: #333;
+  color: #ccc;
+  border: 1px solid #444;
+  border-radius: 3px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.chrome .root {
+  margin-left: auto;
+  color: #888;
+  font-family: ui-monospace, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40%;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.tabs .tab {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+
+.tabs .tab.active {
+  background: #1e1e1e;
+  border-bottom-color: #007acc;
+}
+
+.panes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.pane {
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.placeholder {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  color: #777;
+}
+
+.dock {
+  flex: none;
+  border-bottom: 1px solid #333;
+  background: #222;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.dock-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dock-count {
+  color: #8a8a8a;
+}
+
+.dock-status {
+  color: #4ec9b0;
+}
+
+.dock-error {
+  color: #f48771;
+}
+
+.dock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.dock-empty {
+  color: #777;
+}
+
+.dock-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dock-item .link {
+  flex: 1;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: #4daafc;
+  cursor: pointer;
+  font-family: ui-monospace, monospace;
+}
+
+.dock-item .hash {
+  color: #777;
+  font-family: ui-monospace, monospace;
+}
+
+.kind {
+  text-transform: uppercase;
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: #333;
+}
+
+.kind-new {
+  color: #73c991;
+}
+
+.kind-modified {
+  color: #e2c08d;
+}
+
+.kind-deleted {
+  color: #f48771;
+}
+
+/* Workbench islands */
+.wb-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto 260px 1fr 220px;
+  grid-template-rows: 30px auto 1fr 180px 22px;
+  grid-template-areas:
+    "titlebar titlebar titlebar titlebar"
+    "banner banner banner banner"
+    "activity sidebar editor aux"
+    "panel panel panel panel"
+    "status status status status";
+}
+
+.wb-titlebar {
+  grid-area: titlebar;
+  min-height: 0;
+}
+
+.wb-banner {
+  grid-area: banner;
+  min-height: 0;
+}
+
+.wb-activity {
+  grid-area: activity;
+  width: 48px;
+  min-height: 0;
+}
+
+.wb-sidebar {
+  grid-area: sidebar;
+  min-height: 0;
+  border-left: 1px solid #333;
+}
+
+.wb-editor {
+  grid-area: editor;
+  min-height: 0;
+}
+
+.wb-aux {
+  grid-area: aux;
+  min-height: 0;
+  border-left: 1px solid #333;
+}
+
+.wb-panel {
+  grid-area: panel;
+  min-height: 0;
+  border-top: 1px solid #333;
+}
+
+.wb-status {
+  grid-area: status;
+  min-height: 0;
+}
