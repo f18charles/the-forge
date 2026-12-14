@@ -86,7 +86,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install Playwright Chromium
         run: pnpm --filter workbench exec playwright install --with-deps chromium
-      - name: Run browser-engine UI evidence
+      - name: Build the workbench UI
+        run: pnpm --filter workbench build:ui
+      - name: Run browser-engine UI evidence (production bundle)
         run: pnpm --filter workbench test:ui
       - name: Upload screenshots and traces
         if: always()

@@ -34,7 +34,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "pnpm dev:ui",
+    command: process.env.CI
+      ? "pnpm exec vite preview --host 127.0.0.1 --port 5174 --strictPort"
+      : "pnpm dev:ui",
     url: "http://127.0.0.1:5174",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
