@@ -3,9 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "dev": "pnpm --filter desktop tauri dev",
-    "build": "pnpm --filter desktop tauri build",
-    "ui": "pnpm --filter desktop dev:ui",
+    "dev": "pnpm --filter workbench tauri dev",
+    "build": "pnpm --filter workbench tauri build",
+    "ui": "pnpm --filter workbench dev:ui",
     "lint": "pnpm --filter desktop lint",
     "test:rust": "cargo test --workspace",
     "check-case": "node scripts/check-case.mjs",
@@ -13,7 +13,10 @@
     "check": "node scripts/check.mjs",
     "check:os": "node scripts/check.mjs --record",
     "record": "node scripts/record-platform.mjs",
-    "switch:out": "node scripts/switch-out.mjs"
+    "switch:out": "node scripts/switch-out.mjs",
+    "dev:legacy": "pnpm --filter desktop tauri dev",
+    "build:legacy": "pnpm --filter desktop tauri build",
+    "ui:legacy": "pnpm --filter desktop dev:ui"
   },
   "engines": {
     "node": ">=20",

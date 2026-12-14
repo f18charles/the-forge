@@ -1,159 +1,76 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  acceptFile,
-  devStageFile,
-  formatError,
-  listStaged,
-  rejectFile,
-  type PendingFile,
-} from "./bridge";
-import { bootWorkbench, openStagedDiff } from "./workbench";
+import { useEffect } from "react";
+import TopBar from "@/components/layout/TopBar";
+import ResizeHandles from "@/components/layout/ResizeHandles";
+import SettingsPage from "@/components/settings/SettingsPage";
+import { initBridge } from "@/store/subscribe";
+import { useAppStore } from "@/store/useAppStore";
+import { bootWorkbench } from "./workbench";
 import { reportError } from "./bridge";
 
-type Tab = "agents" | "file" | "arch";
+type Tab = "agents" | "files" | "arch";
 
-function ReviewDock() {
-  const [staged, setStaged] = useState<PendingFile[]>([]);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState(false);
-  const mounted = useRef(true);
-
-  const refresh = useCallback(async () => {
-    try {
-      const next = await listStaged();
-      if (mounted.current) setStaged(next);
-    } catch (e) {
-      if (mounted.current) {
-        setStatus(formatError(e));
-        setError(true);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 1500);
-    return () => {
-      mounted.current = false;
-      window.clearInterval(timer);
-    };
-  }, [refresh]);
-
-  const accept = async (file: PendingFile) => {
-    try {
-      await acceptFile(file.path, file.proposedHash);
-      setStatus(`Accepted ${file.path}`);
-      setError(false);
-    } catch (e) {
-      setStatus(
-        `Accept failed (${file.path}): ${formatError(e)} — the file changed since review; reopen the diff`,
-      );
-      setError(true);
-    }
-    await refresh();
-  };
-
-  const reject = async (file: PendingFile) => {
-    try {
-      await rejectFile(file.path);
-      setStatus(`Rejected ${file.path}`);
-      setError(false);
-    } catch (e) {
-      setStatus(`Reject failed: ${formatError(e)}`);
-      setError(true);
-    }
-    await refresh();
-  };
-
-  const stageDemo = async () => {
-    try {
-      await devStageFile(
-        "src/spike-demo.ts",
-        `// staged by the spike at ${new Date().toISOString()}\nexport const spike = true\n`,
-      );
-      setStatus("Staged src/spike-demo.ts");
-      setError(false);
-    } catch (e) {
-      setStatus(`Stage failed: ${formatError(e)}`);
-      setError(true);
-    }
-    await refresh();
-  };
-
-  return (
-    <div className="dock">
-      <div className="dock-head">
-        <strong>Agent review</strong>
-        <span className="dock-count">{staged.length} staged</span>
-        <button onClick={() => void stageDemo()}>Stage demo file</button>
-        {status && <span className={error ? "dock-error" : "dock-status"}>{status}</span>}
-      </div>
-      <div className="dock-list">
-        {staged.length === 0 && <span className="dock-empty">Nothing staged.</span>}
-        {staged.map((file) => (
-          <div key={file.path} className="dock-item">
-            <span className={`kind kind-${file.kind}`}>{file.kind}</span>
-            <button className="link" onClick={() => void openStagedDiff(file.path)}>
-              {file.path}
-            </button>
-            <span className="hash">{file.proposedHash.slice(0, 7)}</span>
-            <button onClick={() => void accept(file)}>Accept</button>
-            <button onClick={() => void reject(file)}>Reject</button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+const TABS: { id: Tab; label: string }[] = [
+  { id: "agents", label: "Agents" },
+  { id: "files", label: "File View" },
+  { id: "arch", label: "Architecture & Context" },
+];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("file");
-  const [root, setRoot] = useState("");
+  const mainTab = useAppStore((s) => s.mainTab);
+  const setMainTab = useAppStore((s) => s.setMainTab);
+  const projectRoot = useAppStore((s) => s.projectRoot);
 
   useEffect(() => {
-    bootWorkbench(setRoot).catch((e) => {
+    let cleanup: (() => void) | undefined;
+    void initBridge()
+      .then((fn) => {
+        cleanup = fn;
+      })
+      .catch((e) => void reportError(`bridge init failed: ${String(e)}`));
+    bootWorkbench().catch((e) => {
       console.error("workbench boot failed", e);
-      setRoot(`boot failed: ${String(e)}`);
       void reportError(`workbench boot failed: ${String(e)}`);
     });
+    return () => {
+      if (cleanup) cleanup();
+    };
   }, []);
 
   useEffect(() => {
-    if (tab === "file") {
+    if (mainTab === "files") {
       requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
     }
-  }, [tab]);
+  }, [mainTab]);
 
   return (
-    <div className="app">
-      <header className="chrome">
-        <span className="logo">FORGE WORKBENCH</span>
-        <button>Placeholder</button>
-        <button>Placeholder</button>
-        <nav className="tabs">
-          {(["agents", "file", "arch"] as Tab[]).map((t) => (
-            <button
-              key={t}
-              className={tab === t ? "tab active" : "tab"}
-              onClick={() => setTab(t)}
-            >
-              {t === "agents" ? "Agents" : t === "file" ? "File View" : "Architecture"}
-            </button>
-          ))}
-        </nav>
-        <span className="root" title={root}>
-          {root}
+    <div className="forge-app">
+      <TopBar />
+      <nav className="forge-tabs" aria-label="Forge tabs">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            data-tab={t.id}
+            className={mainTab === t.id ? "forge-tab active" : "forge-tab"}
+            onClick={() => setMainTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+        <span className="forge-root" title={projectRoot ?? ""}>
+          {projectRoot ?? ""}
         </span>
-      </header>
+      </nav>
 
       <div className="panes">
-        <section className="pane" style={{ display: tab === "agents" ? "flex" : "none" }}>
-          <div className="placeholder">Agents — placeholder</div>
+        <section className="pane" style={{ display: mainTab === "agents" ? "flex" : "none" }}>
+          <div className="forge-panel" data-testid="agents-panel">
+            <div className="forge-panel-title">Agents</div>
+            <div className="forge-placeholder">Agents panel</div>
+          </div>
         </section>
 
-        <section className="pane" style={{ display: tab === "file" ? "flex" : "none" }}>
-          <ReviewDock />
+        <section className="pane" style={{ display: mainTab === "files" ? "flex" : "none" }}>
           <div className="wb-grid">
             <div id="wb-titlebar" className="wb-titlebar" />
             <div id="wb-banner" className="wb-banner" />
@@ -162,14 +79,22 @@ export default function App() {
             <div id="wb-editor" className="wb-editor" />
             <div id="wb-aux" className="wb-aux" />
             <div id="wb-panel" className="wb-panel" />
-            <div id="wb-status" className="wb-status" />
           </div>
         </section>
 
-        <section className="pane" style={{ display: tab === "arch" ? "flex" : "none" }}>
-          <div className="placeholder">Architecture — placeholder</div>
+        <section className="pane" style={{ display: mainTab === "arch" ? "flex" : "none" }}>
+          <div className="forge-panel" data-testid="arch-panel">
+            <div className="forge-panel-title">Architecture &amp; Context</div>
+            <div className="forge-placeholder">Architecture &amp; Context panel</div>
+          </div>
+        </section>
+
+        <section className="pane" style={{ display: mainTab === "settings" ? "flex" : "none" }}>
+          <SettingsPage />
         </section>
       </div>
+
+      <div id="wb-status" className="wb-status" />
     </div>
   );
 }

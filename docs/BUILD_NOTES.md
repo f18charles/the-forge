@@ -51,3 +51,22 @@
 - **File watching**: `pnpm doctor` warns when `fs.inotify.max_user_watches` is
   low on Linux.
 - **Shell profiles / trash / reveal** are implemented and tested in W2/W3.
+
+## W1 — Shell and layout
+
+- `pnpm dev` / `pnpm build` / `pnpm ui` now run `apps/workbench`; the old
+  shell is `dev:legacy` / `build:legacy` / `ui:legacy`.
+- The workbench Tauri shell now owns `forge-core` and exposes the full shared
+  protocol command surface (same names/shapes as `apps/desktop`) plus the
+  read-only `fs_*` provider commands.
+- React top bar (menus, model picker, Stop all, settings gear, frameless window
+  controls and resize handles), tab strip (Agents / File View / Architecture &
+  Context) and Settings page are wired to the Forge store; workbench parts stay
+  mounted so editors survive tab switches.
+- Status bar items are contributed through the workbench `IStatusbarService`:
+  branch, context n/n, agents running, files to review/errors, model, tokens/cost
+  and settings. Forge commands (`forge.openSettings`, `forge.openTab.*`,
+  `forge.stopAll`) are registered on the workbench command service and used by
+  menu/status-bar clicks.
+- Playwright W1 tests: shell boots, tabs render, file survives tab switches,
+  menus/gears/commands work, window controls render frameless.

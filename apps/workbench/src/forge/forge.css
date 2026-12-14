@@ -1,0 +1,64 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  body {
+    @apply bg-bg text-text font-ui text-base;
+    margin: 0;
+  }
+  /* Native-feeling chrome: only content areas select text. */
+  header,
+  footer,
+  aside,
+  button,
+  [role="tablist"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  img,
+  a {
+    -webkit-user-drag: none;
+  }
+  /* Only inner panels scroll; they must not chain to the page. */
+  .overflow-auto,
+  .overflow-y-auto,
+  .overflow-scroll,
+  .overflow-y-scroll,
+  .overflow-x-auto {
+    overscroll-behavior: contain;
+  }
+  ::selection {
+    background: #bb86fc44;
+  }
+  .forge-added-line {
+    background: rgba(3, 218, 198, 0.07) !important;
+  }
+  .forge-added-gutter {
+    border-right: 3px solid #03dac6;
+  }
+  .forge-removed-line {
+    background: rgba(207, 102, 121, 0.09) !important;
+  }
+  .forge-removed-gutter {
+    border-right: 3px solid #cf6679;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #333;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}

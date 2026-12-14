@@ -62,34 +62,18 @@ export async function fsReadFile(path: string): Promise<string> {
 }
 
 export async function listStaged(): Promise<PendingFile[]> {
-  return invoke<PendingFile[]>("list_staged");
+  const snap = await invoke<{ pending: PendingFile[] }>("get_snapshot");
+  return snap.pending;
 }
 
 export async function getStagedContent(path: string): Promise<string> {
-  return invoke<string>("get_staged_content", { path });
+  const file = await invoke<{ content: string }>("read_file", { args: { path } });
+  return file.content;
 }
 
 export async function updatePendingFile(
   path: string,
   content: string,
 ): Promise<PendingFile> {
-  return invoke<PendingFile>("update_pending_file", { path, content });
-}
-
-export async function acceptFile(
-  path: string,
-  contentHash: string,
-): Promise<void> {
-  return invoke<void>("accept_file", { path, contentHash });
-}
-
-export async function rejectFile(path: string): Promise<void> {
-  return invoke<void>("reject_file", { path });
-}
-
-export async function devStageFile(
-  path: string,
-  content: string,
-): Promise<PendingFile> {
-  return invoke<PendingFile>("dev_stage_file", { path, content });
+  return invoke<PendingFile>("update_pending_file", { args: { path, content } });
 }

@@ -1,0 +1,62 @@
+import type {
+  ArchGraph,
+  Conflict,
+  ConflictDecision,
+  ContextStatus,
+  DirEntry,
+  FileContent,
+  FileDiff,
+  PendingFile,
+  ProcessInfo,
+  ModelInfo,
+  ProviderTestResult,
+  Role,
+  SessionInfo,
+  Settings,
+  Snapshot,
+} from "@/types/protocol";
+import { createTauriBridge } from "./tauri";
+import { createMockBridge } from "./mock";
+
+export interface Bridge {
+  getSnapshot(): Promise<Snapshot>;
+  pickProjectFolder(): Promise<string | null>;
+  openProject(path: string): Promise<Snapshot>;
+  listDir(path: string): Promise<DirEntry[]>;
+  readFile(path: string): Promise<FileContent>;
+  createSession(role: Role, name: string): Promise<SessionInfo>;
+  sendPrompt(sessionId: string, text: string): Promise<void>;
+  stopSession(sessionId: string): Promise<void>;
+  stopAll(): Promise<void>;
+  getFileDiff(path: string): Promise<FileDiff>;
+  updatePendingFile(path: string, content: string): Promise<PendingFile>;
+  acceptFile(path: string, contentHash: string): Promise<void>;
+  rejectFile(path: string): Promise<void>;
+  resolveConflict(conflictId: string, decision: ConflictDecision): Promise<Conflict>;
+  readContextFile(name: string): Promise<string>;
+  writeContextFile(name: string, content: string): Promise<void>;
+  reorderContextFiles(order: string[]): Promise<ContextStatus>;
+  getArchGraph(): Promise<ArchGraph>;
+  termOpen(label: string, command: string): Promise<ProcessInfo>;
+  termInput(processId: string, data: string): Promise<void>;
+  termResize(processId: string, cols: number, rows: number): Promise<void>;
+  termClose(processId: string): Promise<void>;
+  getSettings(): Promise<Settings>;
+  saveSettings(s: Settings): Promise<Settings>;
+  setApiKey(providerId: string, key: string): Promise<Settings>;
+  clearApiKey(providerId: string): Promise<Settings>;
+  testProvider(providerId: string, modelId: string): Promise<ProviderTestResult>;
+  listModels(providerId: string): Promise<ModelInfo[]>;
+  on(event: string, handler: (payload: any) => void): Promise<() => void>;
+}
+
+let cached: Bridge | null = null;
+
+export function getBridge(): Bridge {
+  if (cached) return cached;
+  const inTauri =
+    typeof window !== "undefined" &&
+    ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
+  cached = inTauri ? createTauriBridge() : createMockBridge();
+  return cached;
+}

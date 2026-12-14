@@ -172,13 +172,12 @@ body,
   min-height: 0;
   display: grid;
   grid-template-columns: auto 260px 1fr 220px;
-  grid-template-rows: 30px auto 1fr 180px 22px;
+  grid-template-rows: 30px auto 1fr 180px;
   grid-template-areas:
     "titlebar titlebar titlebar titlebar"
     "banner banner banner banner"
     "activity sidebar editor aux"
-    "panel panel panel panel"
-    "status status status status";
+    "panel panel panel panel";
 }
 
 .wb-titlebar {
@@ -222,5 +221,78 @@ body,
 
 .wb-status {
   grid-area: status;
+  min-height: 0;
+}
+
+/* Forge shell chrome (plain panels on top of the workbench) */
+.forge-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.forge-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 8px;
+  flex: none;
+  background: #252526;
+  border-bottom: 1px solid #333;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 12px;
+}
+
+.forge-tab {
+  background: transparent;
+  color: #bbb;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.forge-tab.active {
+  color: #fff;
+  border-bottom-color: #bb86fc;
+}
+
+.forge-root {
+  margin-left: auto;
+  color: #888;
+  font-family: ui-monospace, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 45%;
+}
+
+.forge-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #1a1a1a;
+  color: #e0e0e0;
+  font-family: Arial, Helvetica, sans-serif;
+  overflow: auto;
+}
+
+.forge-panel-title {
+  padding: 8px 12px;
+  font-weight: 700;
+  border-bottom: 1px solid #2c2c2c;
+}
+
+.forge-placeholder {
+  padding: 12px;
+  color: #888;
+}
+
+.wb-status {
+  height: 22px;
+  flex: none;
   min-height: 0;
 }
