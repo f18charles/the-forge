@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import TopBar from "@/components/layout/TopBar";
 import ResizeHandles from "@/components/layout/ResizeHandles";
 import SettingsPage from "@/components/settings/SettingsPage";
+import AgentsTab from "@/components/agents/AgentsTab";
+import ArchitectureTab from "@/components/architecture/ArchitectureTab";
+import ForgeReview from "./ForgeReview";
+import ForgeUsage from "./ForgeUsage";
 import TerminalDrawer from "@/components/layout/TerminalDrawer";
 import { initBridge } from "@/store/subscribe";
 import { useAppStore } from "@/store/useAppStore";
@@ -95,12 +99,13 @@ export default function App() {
       <div className="panes">
         <section className="pane" style={{ display: mainTab === "agents" ? "flex" : "none" }}>
           <div className="forge-panel" data-testid="agents-panel">
-            <div className="forge-panel-title">Agents</div>
-            <div className="forge-placeholder">Agents panel</div>
+            <AgentsTab />
           </div>
         </section>
 
         <section className="pane" style={{ display: mainTab === "files" ? "flex" : "none" }}>
+          <ForgeReview />
+          <div className="flex flex-1 min-h-0">
           <div className="wb-grid">
             <div id="wb-titlebar" className="wb-titlebar" />
             <div id="wb-banner" className="wb-banner" />
@@ -110,12 +115,13 @@ export default function App() {
             <div id="wb-aux" className="wb-aux" />
             <div id="wb-panel" className="wb-panel" />
           </div>
+          <ForgeUsage />
+          </div>
         </section>
 
         <section className="pane" style={{ display: mainTab === "arch" ? "flex" : "none" }}>
           <div className="forge-panel" data-testid="arch-panel">
-            <div className="forge-panel-title">Architecture &amp; Context</div>
-            <div className="forge-placeholder">Architecture &amp; Context panel</div>
+            <ArchitectureTab />
           </div>
         </section>
 

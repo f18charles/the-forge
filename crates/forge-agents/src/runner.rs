@@ -7,7 +7,8 @@ use forge_audit::AuditKind;
 use forge_context::ContextGate;
 use forge_protocol::{
     Conflict, ConflictDecision, ConflictStatus, CoreEvent, ErrorItem, ErrorSource, ForgeError,
-    PendingFile, Role, SessionInfo, SessionState, TranscriptAppended, TranscriptItem, UsageInfo,
+    PendingFile, Role, SessionInfo, SessionState, TranscriptAppended, TranscriptItem,
+    UsageBreakdown, UsageInfo,
 };
 use futures::StreamExt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -182,6 +183,21 @@ impl SessionRunner {
         let reasoning_level = self.deps.tool_deps.settings.reasoning.for_role(&role);
         self.deps.store.append_history(&sid, &user_msg)?;
 
+        let tokens = |text: &str| (text.chars().count() / 4) as u64;
+        let empty_bundle = forge_context::ContextBundle {
+            text: String::new(),
+            files: Vec::new(),
+            tokens: 0,
+            warnings: Vec::new(),
+        };
+        let mut breakdown = UsageBreakdown {
+            system_prompt: tokens(&system_prompt(role.clone(), &empty_bundle)),
+            context_bundle: bundle.tokens as u64,
+            estimated: true,
+            ..UsageBreakdown::default()
+        };
+        breakdown.user_messages += tokens(&user_text);
+
         // 4. Loop.
         let mut staged_this_run: Vec<String> = Vec::new();
         let mut final_text = String::new();
@@ -202,6 +218,14 @@ impl SessionRunner {
             msgs.extend(history.clone());
             msgs.push(user_msg.clone());
             let input_chars: usize = msgs.iter().map(|m| m.content.chars().count()).sum();
+            breakdown.history += tokens(
+                &history
+                    .iter()
+                    .map(|m| m.content.clone())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+            breakdown.user_messages += tokens(&user_text);
 
             let req = ChatRequest {
                 model: self
@@ -279,6 +303,8 @@ impl SessionRunner {
                 self.set_state(SessionState::Idle, "cancelled", 1.0);
                 return Ok(());
             }
+            breakdown.output += tokens(&agent_text);
+            breakdown.reasoning += tokens(&reasoning_text);
             if usage.is_none() {
                 // Provider omitted usage: estimate from text length.
                 let output_chars = agent_text.chars().count() + reasoning_text.chars().count();
@@ -295,7 +321,11 @@ impl SessionRunner {
                     ));
                 }
             }
-            if let Some(u) = usage.clone() {
+            if let Some(mut u) = usage.clone() {
+                u.breakdown = breakdown.clone();
+                if let Ok(mut b) = self.deps.budget.lock() {
+                    b.set_breakdown(breakdown.clone());
+                }
                 let _ = self.deps.bus.send(CoreEvent::UsageUpdated(u));
             }
             if let Some(u) = usage {
@@ -404,6 +434,11 @@ impl SessionRunner {
                     ts: now_ms(),
                 });
 
+                if tc.name == "read_file" {
+                    breakdown.file_reads += tokens(&content);
+                } else {
+                    breakdown.tool_outputs += tokens(&content);
+                }
                 let tool_msg = ChatMessage {
                     role: "tool".into(),
                     content,

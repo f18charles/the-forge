@@ -157,3 +157,70 @@
 - Known gap: the workbench configuration/keybinding editor UI is not yet wired
   to `layers` (the Rust API and tests are); VS Code's default keymap is active
   through the keybindings service override.
+
+## W7 — Port the Forge panels
+
+- Agents tab reuses the desktop React components (`AgentsTab` + session tabs,
+  transcript, prompt box, context-loaded card, review/conflict cards) wired
+  through the shared bridge/store.
+- Architecture & Context tab reuses `ArchitectureTab` (run-order strip, context
+  list with reorder, diagram); `ContextFileEditor` is a plain textarea calling
+  `readContextFile`/`writeContextFile` instead of loading a second Monaco
+  instance.
+- Review panel (`ForgeReview.tsx`) lists staged files, opens the native diff
+  (`file:` vs `forge-staged:`) and keeps Accept disabled until the diff has
+  been opened. Accept sends the hash captured when the diff opened; editing
+  the staged side afterwards yields `hashMismatch` and requires reopening the
+  diff. Reject leaves disk untouched. Playwright covers stage → diff → edit →
+  old hash refused → accept new hash → exact bytes, and reject.
+- Known gaps: the review list is a Forge panel, not a registered workbench
+  view/SCM group; new/deleted editor decorations and the "not mentioned in
+  summary" chip are not implemented; explorer context-menu actions are not
+  wired (File menu commands work); Agents composer is still the desktop
+  PromptBox (no Plan/Build mode switch UI yet).
+
+## W8 — Token breakdown
+
+- New protocol `UsageBreakdown { systemPrompt, contextBundle, history,
+  toolOutputs, fileReads, userMessages, output, reasoning, estimated }` on
+  `UsageInfo` (therefore carried by `usageUpdated`) and top-level
+  `Snapshot.usageBreakdown`.
+- Runner accounts per step from message/tool text (chars/4) and marks the
+  breakdown estimated; `Budget` stores the breakdown so `Snapshot` reports it.
+  `provider_mock.rs` asserts the breakdown categories on a mock-provider run.
+- Workbench right sidebar `Usage` panel shows the breakdown, total tokens,
+  total cost and an estimated marker; status bar keeps `tokens · cost`.
+  Playwright emits a `usage_updated` event and checks the panel and status bar.
+- Known gap: breakdown is stored for the last run/aggregate in Snapshot, not
+  broken down per session in the UI yet.
+
+## W9 — Retire the old shell (proposal only — no deletion without approval)
+
+Candidates in `apps/desktop` that are now duplicated/unused by the primary
+workbench (`apps/workbench`) once W1–W8 are accepted:
+
+- `apps/desktop/src/components/layout/{TopBar,MenuBar,Menu,StatusBar,ResizeHandles,MainTabs,LeftSidebar,RightSidebar,TerminalDrawer}.tsx`
+  — shell replaced by workbench top bar / tabs / status service / terminal
+  drawer (desktop copies remain for `dev:legacy`).
+- `apps/desktop/src/components/files/*` and `explorer/*` — replaced by the
+  workbench file provider + VS Code explorer; `FileViewTab`, `EditorPane`,
+  `DiffPane`, `OpenFileTabs`, `FileToolbar`, `ReviewBanner` plus their test are
+  unused in the workbench.
+- `apps/desktop/src/lib/{monaco.ts,fileKind.ts}` and related Monaco singleton —
+  workbench uses `monaco-vscode-api`; `ContextFileEditor` uses a textarea.
+- `apps/desktop/src/bridge/mockData.ts` and `src-tauri` command shell — only
+  needed if the legacy app is kept for one release as a fallback.
+- Keep: `apps/workbench` (primary), all `crates/*`, docs/templates. Awaiting
+  user approval before deleting anything; `apps/desktop` stays buildable in
+  CI via the workspace.
+
+## Remaining known issues across P2
+
+- Explorer context menus and native SCM group for "Agent review" are not wired
+  (File menu + ForgeReview panel cover the behavior).
+- Workbench configuration/keybinding editor is not wired to `layers` (Rust
+  API + tests exist; VS Code default keymap active).
+- Keychain encrypted-file fallback is opt-in design only, not implemented.
+- Check 2 terminal works as the custom xterm view; workbench's built-in
+  terminal service override is not used.
+- Windows manual verification and `apps/desktop` removal await user action.

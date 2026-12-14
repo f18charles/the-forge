@@ -236,4 +236,107 @@ test.describe.serial("Forge workbench shell (W1)", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("forge-text-search")).toHaveCount(0);
   });
+
+  test("review flow: stage, diff, edit invalidates hash, accept/reject (W7)", async ({ page }) => {
+    await boot(page);
+    const disk = (path: string) =>
+      page.evaluate((p) => {
+        const m = (window as any).__FORGE_MOCK__.disk as Map<string, string>;
+        return m.has(p) ? m.get(p) : null;
+      }, path);
+
+    await page.evaluate(async () => {
+      await (window as any).__TAURI_INTERNALS__.invoke("dev_stage_file", {
+        path: "src/spike-demo.ts",
+        content: "export const v = 1\n",
+      });
+    });
+
+    const row = page.getByTestId("review-row").filter({ hasText: "src/spike-demo.ts" });
+    await expect(row).toBeVisible();
+    const accept = row.getByRole("button", { name: /Accept|Loading diff/ });
+    await expect(accept).toBeDisabled();
+    expect(await disk("src/spike-demo.ts")).toBeNull();
+
+    await row.getByRole("button", { name: "src/spike-demo.ts" }).click();
+    await expect(page.locator("#wb-editor .tab")).toContainText("src/spike-demo.ts (staged)");
+    await expect(accept).toBeEnabled();
+    await expect(accept).toHaveText("Accept");
+
+    // Edit the staged side after review; the old reviewed hash must be refused.
+    await page.evaluate(async () => {
+      await (window as any).__TAURI_INTERNALS__.invoke("update_pending_file", {
+        args: { path: "src/spike-demo.ts", content: "export const v = 2\n" },
+      });
+    });
+    await accept.click();
+    await expect(page.getByTestId("review-error")).toContainText("hashMismatch");
+    expect(await disk("src/spike-demo.ts")).toBeNull();
+
+    // Reopen the diff (fresh hash), accept -> exact reviewed bytes on disk.
+    await row.getByRole("button", { name: "src/spike-demo.ts" }).click();
+    await expect(accept).toBeEnabled();
+    await accept.click();
+    await expect.poll(() => disk("src/spike-demo.ts")).toBe("export const v = 2\n");
+    await expect(page.getByTestId("review-row").filter({ hasText: "src/spike-demo.ts" })).toHaveCount(0);
+
+    // Reject leaves disk untouched.
+    await page.evaluate(async () => {
+      await (window as any).__TAURI_INTERNALS__.invoke("dev_stage_file", {
+        path: "src/reject-me.ts",
+        content: "nope\n",
+      });
+    });
+    const rejectRow = page.getByTestId("review-row").filter({ hasText: "src/reject-me.ts" });
+    await expect(rejectRow).toBeVisible();
+    await rejectRow.getByRole("button", { name: "Reject", exact: true }).click();
+    await expect(rejectRow).toHaveCount(0);
+    expect(await disk("src/reject-me.ts")).toBeNull();
+    await page.screenshot({ path: `${SHOTS}15-review.png` });
+  });
+
+  test("agents and architecture panels render (W7)", async ({ page }) => {
+    await boot(page);
+    await page.locator(".forge-tab", { hasText: "Agents" }).click();
+    await expect(page.getByTestId("agents-panel")).toContainText(/No sessions yet|Architect/);
+    const create = page.getByRole("button", { name: /Create Architect session/ });
+    if (await create.count()) {
+      await create.click();
+      await expect(page.getByTestId("agents-panel")).toContainText("Architect");
+    }
+    await page.locator(".forge-tab", { hasText: "Architecture & Context" }).click();
+    await expect(page.getByTestId("arch-panel")).toContainText("AGENTS.md");
+    await page.screenshot({ path: `${SHOTS}16-architecture.png` });
+  });
+
+  test("usage panel shows the token breakdown and total cost (W8)", async ({ page }) => {
+    await boot(page);
+    await page.evaluate(() => {
+      (window as any).__FORGE_MOCK__.emit("forge://usage_updated", {
+        inputTokens: 1200,
+        outputTokens: 300,
+        costUsd: 0.42,
+        estimated: false,
+        breakdown: {
+          systemPrompt: 100,
+          contextBundle: 250,
+          history: 50,
+          toolOutputs: 80,
+          fileReads: 120,
+          userMessages: 30,
+          output: 20,
+          reasoning: 40,
+          estimated: true,
+        },
+      });
+    });
+    const panel = page.getByTestId("forge-usage");
+    await expect(panel).toContainText("System prompt");
+    await expect(panel).toContainText("250");
+    await expect(panel).toContainText("$0.42");
+    await expect(panel).toContainText("estimated tokens");
+    await expect(page.locator("#wb-status")).toContainText("1.5k tok");
+    await expect(page.locator("#wb-status")).toContainText("$0.42");
+    await page.screenshot({ path: `${SHOTS}17-usage.png` });
+  });
 });

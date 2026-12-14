@@ -314,6 +314,22 @@ pub struct ErrorItem {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct UsageBreakdown {
+    pub system_prompt: u64,
+    pub context_bundle: u64,
+    pub history: u64,
+    pub tool_outputs: u64,
+    pub file_reads: u64,
+    pub user_messages: u64,
+    pub output: u64,
+    pub reasoning: u64,
+    /// True when the provider omitted usage and the breakdown is estimated.
+    #[serde(default)]
+    pub estimated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct UsageInfo {
     pub input_tokens: u64,
     pub output_tokens: u64,
@@ -321,6 +337,8 @@ pub struct UsageInfo {
     /// True when the provider omitted usage and the numbers were estimated.
     #[serde(default)]
     pub estimated: bool,
+    #[serde(default)]
+    pub breakdown: UsageBreakdown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -600,6 +618,8 @@ pub struct Snapshot {
     pub processes: Vec<ProcessInfo>,
     pub errors: Vec<ErrorItem>,
     pub usage: UsageInfo,
+    #[serde(default)]
+    pub usage_breakdown: UsageBreakdown,
     pub context: ContextStatus,
     pub settings: Settings,
     pub arch: ArchGraph,

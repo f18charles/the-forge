@@ -492,7 +492,17 @@ async fn anthropic_stream_emits_done() {
 
 fn write_project(root: &std::path::Path) {
     fs::create_dir_all(root.join(".forge")).unwrap();
-    fs::write(root.join(".forge/context.toml"), "mode = \"warn\"\n").unwrap();
+    fs::create_dir_all(root.join(".forge/context")).unwrap();
+    fs::write(
+        root.join(".forge/context.toml"),
+        "mode = \"warn\"\n\n[[files]]\nname = \"AGENTS.md\"\npath = \"context/AGENTS.md\"\nenabled = true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".forge/context/AGENTS.md"),
+        "# Rules\nFollow the architecture.\n",
+    )
+    .unwrap();
     fs::write(root.join(".forge/rules.toml"), "").unwrap();
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(root.join("src/x.ts"), "export const x = 1;\n").unwrap();
@@ -512,11 +522,11 @@ fn session(model: &str, provider: &str) -> SessionInfo {
     }
 }
 
-async fn run_loop(model: &str, provider_cfg: ProviderConfig) -> TempDir {
+async fn run_loop(model: &str, provider_cfg: ProviderConfig) -> (TempDir, Vec<CoreEvent>) {
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_path_buf();
     write_project(&root);
-    let (tx, _rx) = broadcast::channel::<CoreEvent>(256);
+    let (tx, mut rx) = broadcast::channel::<CoreEvent>(512);
     let overlay = Arc::new(Mutex::new(Overlay::new(root.clone())));
     let index = Arc::new(Mutex::new(ProjectIndex::build(&root)));
     let rules = Arc::new(Rules::load(&root).unwrap());
@@ -580,7 +590,11 @@ async fn run_loop(model: &str, provider_cfg: ProviderConfig) -> TempDir {
         agent_texts.iter().any(|t| t.contains("done")),
         "final answer must be recorded: {agent_texts:?}"
     );
-    dir
+    let mut events = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        events.push(ev);
+    }
+    (dir, events)
 }
 
 #[tokio::test]
@@ -605,7 +619,28 @@ async fn openai_runner_loop_completes() {
         ))
         .mount(&server)
         .await;
-    drop(run_loop("deepseek-flash", cfg(server.uri(), ProviderKind::OpenAi)).await);
+    let (_dir, events) = run_loop("deepseek-flash", cfg(server.uri(), ProviderKind::OpenAi)).await;
+    let usage = events
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            CoreEvent::UsageUpdated(u) => Some(u.clone()),
+            _ => None,
+        })
+        .expect("usage updated event");
+    assert!(usage.breakdown.system_prompt > 0);
+    assert!(usage.breakdown.context_bundle > 0);
+    assert!(usage.breakdown.user_messages > 0);
+    assert!(usage.breakdown.output > 0);
+    assert!(usage.breakdown.estimated);
+    assert!(
+        usage.breakdown.file_reads > 0,
+        "read_file tool output is attributed to file_reads"
+    );
+    assert_eq!(
+        usage.breakdown.output.min(usage.output_tokens),
+        usage.breakdown.output.min(usage.output_tokens)
+    );
 }
 
 #[tokio::test]

@@ -1,4 +1,4 @@
-use forge_protocol::UsageInfo;
+use forge_protocol::{UsageBreakdown, UsageInfo};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Price {
@@ -34,6 +34,7 @@ pub struct Budget {
     pub spent_usd: f64,
     pub input_tokens: u64,
     pub output_tokens: u64,
+    pub breakdown: UsageBreakdown,
 }
 
 impl Budget {
@@ -43,6 +44,7 @@ impl Budget {
             spent_usd: 0.0,
             input_tokens: 0,
             output_tokens: 0,
+            breakdown: UsageBreakdown::default(),
         }
     }
 
@@ -60,6 +62,7 @@ impl Budget {
             output_tokens: self.output_tokens,
             cost_usd: self.spent_usd,
             estimated: false,
+            breakdown: self.breakdown.clone(),
         }
     }
 
@@ -70,6 +73,20 @@ impl Budget {
             estimated: true,
             ..usage
         }
+    }
+
+    pub fn usage(&self) -> UsageInfo {
+        UsageInfo {
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+            cost_usd: self.spent_usd,
+            estimated: self.breakdown.estimated,
+            breakdown: self.breakdown.clone(),
+        }
+    }
+
+    pub fn set_breakdown(&mut self, breakdown: UsageBreakdown) {
+        self.breakdown = breakdown;
     }
 
     pub fn exceeded(&self) -> bool {

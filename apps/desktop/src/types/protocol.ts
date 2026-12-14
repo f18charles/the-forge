@@ -125,11 +125,23 @@ export interface ErrorItem {
   processId: string | null;
   ts: number;
 }
+export interface UsageBreakdown {
+  systemPrompt: number;
+  contextBundle: number;
+  history: number;
+  toolOutputs: number;
+  fileReads: number;
+  userMessages: number;
+  output: number;
+  reasoning: number;
+  estimated: boolean;
+}
 export interface UsageInfo {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
   estimated: boolean;
+  breakdown?: UsageBreakdown;
 }
 export interface GitInfo {
   branch: string;
@@ -269,6 +281,7 @@ export interface Snapshot {
   processes: ProcessInfo[];
   errors: ErrorItem[];
   usage: UsageInfo;
+  usageBreakdown?: UsageBreakdown;
   context: ContextStatus;
   settings: Settings;
   arch: ArchGraph;

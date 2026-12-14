@@ -260,6 +260,7 @@ interface Snapshot {
   processes: ProcessInfo[];
   errors: ErrorItem[];
   usage: UsageInfo;
+  usageBreakdown: UsageBreakdown;
   context: ContextStatus;
   settings: Settings;
   arch: ArchGraph;

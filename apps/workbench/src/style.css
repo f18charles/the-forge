@@ -169,6 +169,7 @@ body,
 /* Workbench islands */
 .wb-grid {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-columns: auto 260px 1fr 220px;
@@ -295,4 +296,12 @@ body,
   height: 22px;
   flex: none;
   min-height: 0;
+}
+
+.forge-review {
+  flex: none;
+  background: #1a1a1a;
+  color: #e0e0e0;
+  font-family: Arial, Helvetica, sans-serif;
+  border-bottom: 1px solid #2c2c2c;
 }
