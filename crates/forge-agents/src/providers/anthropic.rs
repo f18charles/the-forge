@@ -23,7 +23,12 @@ impl AnthropicProvider {
         } else {
             base_url
         };
-        Self { base_url, api_key, headers, client: super::http_client() }
+        Self {
+            base_url,
+            api_key,
+            headers,
+            client: super::http_client(),
+        }
     }
 }
 
@@ -42,11 +47,15 @@ impl LlmProvider for AnthropicProvider {
             "max_tokens": req.max_tokens,
         });
         if !req.tools.is_empty() {
-            body["tools"] = json!(req.tools.iter().map(|t| json!({
-                "name": t.name,
-                "description": t.description,
-                "input_schema": t.schema
-            })).collect::<Vec<_>>());
+            body["tools"] = json!(req
+                .tools
+                .iter()
+                .map(|t| json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.schema
+                }))
+                .collect::<Vec<_>>());
         }
         if let Some(system) = system {
             body["system"] = json!(system);
@@ -145,7 +154,11 @@ impl AnthropicState {
                     if let Some(block) = v.get("content_block") {
                         if block.get("type").and_then(|t| t.as_str()) == Some("tool_use") {
                             self.current_tool = Some(PartialTool {
-                                id: block.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                id: block
+                                    .get("id")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
                                 name: block
                                     .get("name")
                                     .and_then(|x| x.as_str())
@@ -281,7 +294,11 @@ pub fn to_anthropic_messages(
     }
     flush_tool_results(&mut out, &mut pending_results);
 
-    let system = if system.is_empty() { None } else { Some(system.join("\n")) };
+    let system = if system.is_empty() {
+        None
+    } else {
+        Some(system.join("\n"))
+    };
     (system, out)
 }
 
@@ -370,8 +387,16 @@ mod wire_format_tests {
                 "assistant",
                 "",
                 vec![
-                    ToolCallReq { id: "a".into(), name: "read_file".into(), args: json!({"path": "x"}) },
-                    ToolCallReq { id: "b".into(), name: "read_file".into(), args: json!({"path": "y"}) },
+                    ToolCallReq {
+                        id: "a".into(),
+                        name: "read_file".into(),
+                        args: json!({"path": "x"}),
+                    },
+                    ToolCallReq {
+                        id: "b".into(),
+                        name: "read_file".into(),
+                        args: json!({"path": "y"}),
+                    },
                 ],
                 None,
             ),

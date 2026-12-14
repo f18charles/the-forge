@@ -227,7 +227,56 @@ export function createMockBridge(): Bridge {
     async getArchGraph() {
       return clone(snap.arch);
     },
-    async termOpen(label: string, command: string) {
+    async listShellProfiles() {
+      return [
+        { id: "bash", name: "Bash", path: "/bin/bash", args: [] },
+        { id: "zsh", name: "Zsh", path: "/bin/zsh", args: [] },
+      ];
+    },
+    async fsCreateFile(path: string) {
+      fileContents[path] = "";
+    },
+    async fsCreateDir(_path: string) {},
+    async fsRename(from: string, to: string) {
+      if (from in fileContents) {
+        fileContents[to] = fileContents[from];
+        delete fileContents[from];
+      }
+    },
+    async fsDelete(path: string) {
+      delete fileContents[path];
+    },
+    async fsCopy(from: string, to: string) {
+      if (from in fileContents) fileContents[to] = fileContents[from];
+    },
+    async fsWriteFile(path: string, content: string) {
+      fileContents[path] = content;
+      return hash(content);
+    },
+    async fsReveal(_path: string) {},
+    async searchFiles(query: string, limit = 200) {
+      const q = query.toLowerCase();
+      const files = Object.keys(snap.pending.length ? { ...fileContents, ...Object.fromEntries(snap.pending.map((p) => [p.path, ""])) } : fileContents)
+        .filter((p) => p.toLowerCase().includes(q))
+        .slice(0, limit)
+        .map((path) => ({ path, staged: snap.pending.some((p) => p.path === path) }));
+      return { files, truncated: false };
+    },
+    async searchText(args: { pattern: string; regex?: boolean; caseSensitive?: boolean; limit?: number }) {
+      const limit = args.limit ?? 200;
+      const needle = args.pattern;
+      const re = new RegExp(args.regex ? needle : needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), args.caseSensitive ? "" : "i");
+      const matches: { path: string; line: number; column: number; text: string; staged: boolean }[] = [];
+      for (const [path, content] of Object.entries(fileContents)) {
+        content.split("\n").forEach((text, i) => {
+          const m = re.exec(text);
+          if (m) matches.push({ path, line: i + 1, column: m.index + 1, text, staged: snap.pending.some((p) => p.path === path) });
+        });
+      }
+      return { matches: matches.slice(0, limit), truncated: matches.length > limit };
+    },
+    async termOpen(label: string, command: string, profileId?: string) {
+      void profileId;
       const p: ProcessInfo = {
         id: `p-${Date.now()}`,
         label,

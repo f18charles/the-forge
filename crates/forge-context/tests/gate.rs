@@ -13,15 +13,35 @@ fn write_manifest(root: &std::path::Path, mode: GateMode) {
     let m = ContextManifest {
         mode,
         files: vec![
-            ContextSpec { name: "AGENTS.md".into(), path: "context/AGENTS.md".into(), enabled: true },
-            ContextSpec { name: "skills.md".into(), path: "context/skills.md".into(), enabled: true },
-            ContextSpec { name: "ARCHITECTURE.md".into(), path: "context/ARCHITECTURE.md".into(), enabled: true },
-            ContextSpec { name: "conventions.md".into(), path: "context/conventions.md".into(), enabled: true },
+            ContextSpec {
+                name: "AGENTS.md".into(),
+                path: "context/AGENTS.md".into(),
+                enabled: true,
+            },
+            ContextSpec {
+                name: "skills.md".into(),
+                path: "context/skills.md".into(),
+                enabled: true,
+            },
+            ContextSpec {
+                name: "ARCHITECTURE.md".into(),
+                path: "context/ARCHITECTURE.md".into(),
+                enabled: true,
+            },
+            ContextSpec {
+                name: "conventions.md".into(),
+                path: "context/conventions.md".into(),
+                enabled: true,
+            },
         ],
     };
     let dir = root.join(".forge");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("context.toml"), toml::to_string_pretty(&m).unwrap()).unwrap();
+    fs::write(
+        dir.join("context.toml"),
+        toml::to_string_pretty(&m).unwrap(),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -33,7 +53,10 @@ fn hard_mode_missing_file_fails() {
     // missing ARCHITECTURE.md and conventions.md
     let gate = ContextGate::new(d.path().to_path_buf());
     let err = gate.pass("s1").unwrap_err();
-    assert!(matches!(err.code, forge_protocol::ErrorCode::ContextNotLoaded));
+    assert!(matches!(
+        err.code,
+        forge_protocol::ErrorCode::ContextNotLoaded
+    ));
 }
 
 #[test]
@@ -80,7 +103,9 @@ fn reorder_changes_order() {
     let status = gate.reorder(&new_order).unwrap();
     assert_eq!(status.files[0].name, "conventions.md");
     let (_t, b) = gate.pass("s1").unwrap();
-    assert!(b.text.find("=== conventions.md ===").unwrap() < b.text.find("=== skills.md ===").unwrap());
+    assert!(
+        b.text.find("=== conventions.md ===").unwrap() < b.text.find("=== skills.md ===").unwrap()
+    );
 }
 
 #[test]
@@ -90,7 +115,11 @@ fn disabled_files_skipped() {
     m.files[1].enabled = false;
     let dir = d.path().join(".forge");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("context.toml"), toml::to_string_pretty(&m).unwrap()).unwrap();
+    fs::write(
+        dir.join("context.toml"),
+        toml::to_string_pretty(&m).unwrap(),
+    )
+    .unwrap();
     write_ctx(d.path(), "AGENTS.md", "a");
     write_ctx(d.path(), "ARCHITECTURE.md", "r");
     write_ctx(d.path(), "conventions.md", "c");

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::broadcast;
 use uuid::Uuid;
@@ -23,23 +23,63 @@ struct ProcHandle {
 }
 
 pub struct TermManager {
-    root: PathBuf,
+    root: RwLock<PathBuf>,
     procs: Arc<Mutex<HashMap<String, ProcHandle>>>,
     tx: broadcast::Sender<CoreEvent>,
 }
 
 impl TermManager {
     pub fn new(root: PathBuf, tx: broadcast::Sender<CoreEvent>) -> Self {
-        Self { root, procs: Arc::new(Mutex::new(HashMap::new())), tx }
+        Self {
+            root: RwLock::new(root),
+            procs: Arc::new(Mutex::new(HashMap::new())),
+            tx,
+        }
+    }
+
+    pub fn set_root(&self, root: PathBuf) {
+        if let Ok(mut g) = self.root.write() {
+            *g = root;
+        }
+    }
+
+    fn root(&self) -> PathBuf {
+        self.root
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| PathBuf::from("."))
     }
 
     pub fn open(&self, label: &str, command: &str) -> ForgeResult<ProcessInfo> {
+        let mut cmd = build_command(command);
+        cmd.cwd(self.root());
+        self.spawn(label, command.to_string(), cmd)
+    }
+
+    /// Spawn a shell profile binary directly (no shell wrapper), in the project root.
+    pub fn open_profile(
+        &self,
+        label: &str,
+        path: &str,
+        args: &[String],
+    ) -> ForgeResult<ProcessInfo> {
+        let mut cmd = CommandBuilder::new(path);
+        cmd.args(args.iter().cloned());
+        cmd.cwd(self.root());
+        self.spawn(label, path.to_string(), cmd)
+    }
+
+    fn spawn(&self, label: &str, command: String, cmd: CommandBuilder) -> ForgeResult<ProcessInfo> {
         let id = Uuid::new_v4().to_string();
         let pty_system = native_pty_system();
         let pair = pty_system
-            .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
             .map_err(|e| ForgeError::io(format!("openpty: {e}")))?;
-        let cmd = build_command(command);
         let child = pair
             .slave
             .spawn_command(cmd)
@@ -56,7 +96,7 @@ impl TermManager {
         let info = ProcessInfo {
             id: id.clone(),
             label: label.to_string(),
-            command: command.to_string(),
+            command,
             state: ProcessState::Running,
             port: None,
             error_count: 0,
@@ -145,7 +185,8 @@ impl TermManager {
         let mut w = p.writer.lock().unwrap();
         w.write_all(data.as_bytes())
             .map_err(|e| ForgeError::io(format!("write: {e}")))?;
-        w.flush().map_err(|e| ForgeError::io(format!("flush: {e}")))?;
+        w.flush()
+            .map_err(|e| ForgeError::io(format!("flush: {e}")))?;
         Ok(())
     }
 
@@ -157,7 +198,12 @@ impl TermManager {
         p.master
             .lock()
             .unwrap()
-            .resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
+            .resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
             .map_err(|e| ForgeError::io(format!("resize: {e}")))?;
         Ok(())
     }
@@ -182,8 +228,12 @@ impl TermManager {
     }
 
     /// Non-interactive run. Working dir = project root. Output capped at 64KB (keep tail).
-    pub async fn run_to_completion(&self, command: &str, timeout: Duration) -> ForgeResult<CommandResult> {
-        let cwd = self.root.clone();
+    pub async fn run_to_completion(
+        &self,
+        command: &str,
+        timeout: Duration,
+    ) -> ForgeResult<CommandResult> {
+        let cwd = self.root();
         let cmd = command.to_string();
         let handle = tokio::task::spawn_blocking(move || {
             let mut c = std::process::Command::new(shell_program());
@@ -245,7 +295,11 @@ fn shell_program() -> &'static str {
     if cfg!(windows) {
         "powershell.exe"
     } else {
-        std::env::var("SHELL").ok().as_deref().map(|_| "/bin/bash").unwrap_or("/bin/bash")
+        std::env::var("SHELL")
+            .ok()
+            .as_deref()
+            .map(|_| "/bin/bash")
+            .unwrap_or("/bin/bash")
     }
 }
 

@@ -22,15 +22,21 @@ fn safe_context_path(root: &Path, rel: &str) -> ForgeResult<PathBuf> {
         return Err(ForgeError::path_escapes("empty context path"));
     }
     if rel.contains('\\') {
-        return Err(ForgeError::path_escapes(format!("backslash in context path: {rel}")));
+        return Err(ForgeError::path_escapes(format!(
+            "backslash in context path: {rel}"
+        )));
     }
     let p = Path::new(rel);
     if p.is_absolute() {
-        return Err(ForgeError::path_escapes(format!("absolute context path: {rel}")));
+        return Err(ForgeError::path_escapes(format!(
+            "absolute context path: {rel}"
+        )));
     }
     for c in p.components() {
         if matches!(c, Component::ParentDir) {
-            return Err(ForgeError::path_escapes(format!("parent segment in context path: {rel}")));
+            return Err(ForgeError::path_escapes(format!(
+                "parent segment in context path: {rel}"
+            )));
         }
     }
     Ok(root.join(".forge").join(p))
@@ -63,11 +69,10 @@ pub fn load_all(root: &Path, m: &ContextManifest) -> ForgeResult<LoadResult> {
 }
 
 pub fn read_context_file(root: &Path, m: &ContextManifest, name: &str) -> ForgeResult<String> {
-    let spec = m
-        .files
-        .iter()
-        .find(|s| s.name == name)
-        .ok_or_else(|| ForgeError::not_found(format!("context file not in manifest: {name}")))?;
+    let spec =
+        m.files.iter().find(|s| s.name == name).ok_or_else(|| {
+            ForgeError::not_found(format!("context file not in manifest: {name}"))
+        })?;
     let abs = safe_context_path(root, &spec.path)?;
     std::fs::read_to_string(&abs)
         .map_err(|e| ForgeError::io(format!("read {}: {e}", abs.display())))
@@ -79,11 +84,10 @@ pub fn write_context_file(
     name: &str,
     content: &str,
 ) -> ForgeResult<()> {
-    let spec = m
-        .files
-        .iter()
-        .find(|s| s.name == name)
-        .ok_or_else(|| ForgeError::not_found(format!("context file not in manifest: {name}")))?;
+    let spec =
+        m.files.iter().find(|s| s.name == name).ok_or_else(|| {
+            ForgeError::not_found(format!("context file not in manifest: {name}"))
+        })?;
     let abs = safe_context_path(root, &spec.path)?;
     if let Some(parent) = abs.parent() {
         std::fs::create_dir_all(parent)

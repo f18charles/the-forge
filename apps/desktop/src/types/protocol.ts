@@ -125,11 +125,23 @@ export interface ErrorItem {
   processId: string | null;
   ts: number;
 }
+export interface UsageBreakdown {
+  systemPrompt: number;
+  contextBundle: number;
+  history: number;
+  toolOutputs: number;
+  fileReads: number;
+  userMessages: number;
+  output: number;
+  reasoning: number;
+  estimated: boolean;
+}
 export interface UsageInfo {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
   estimated: boolean;
+  breakdown?: UsageBreakdown;
 }
 export interface GitInfo {
   branch: string;
@@ -170,6 +182,34 @@ export interface ModelRef {
 export interface ModelSettings {
   architect: ModelRef;
   builder: ModelRef;
+}
+export interface SearchFile {
+  path: string;
+  staged: boolean;
+}
+export interface SearchFilesResult {
+  files: SearchFile[];
+  truncated: boolean;
+}
+export interface TextMatch {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+  staged: boolean;
+}
+export interface SearchTextResult {
+  matches: TextMatch[];
+  truncated: boolean;
+}
+export interface ShellProfile {
+  id: string;
+  name: string;
+  path: string;
+  args: string[];
+}
+export interface TerminalSettings {
+  defaultProfile: string;
 }
 export interface ModelInfo {
   id: string;
@@ -226,6 +266,7 @@ export interface Settings {
   approveShellCommands: boolean;
   protectedPaths: string[];
   editor: EditorSettings;
+  terminal: TerminalSettings;
   theme: "materialDark";
 }
 
@@ -240,6 +281,7 @@ export interface Snapshot {
   processes: ProcessInfo[];
   errors: ErrorItem[];
   usage: UsageInfo;
+  usageBreakdown?: UsageBreakdown;
   context: ContextStatus;
   settings: Settings;
   arch: ArchGraph;

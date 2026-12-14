@@ -31,10 +31,26 @@ impl Default for ContextManifest {
         Self {
             mode: GateMode::Hard,
             files: vec![
-                ContextSpec { name: "AGENTS.md".into(), path: "context/AGENTS.md".into(), enabled: true },
-                ContextSpec { name: "skills.md".into(), path: "context/skills.md".into(), enabled: true },
-                ContextSpec { name: "ARCHITECTURE.md".into(), path: "context/ARCHITECTURE.md".into(), enabled: true },
-                ContextSpec { name: "conventions.md".into(), path: "context/conventions.md".into(), enabled: true },
+                ContextSpec {
+                    name: "AGENTS.md".into(),
+                    path: "context/AGENTS.md".into(),
+                    enabled: true,
+                },
+                ContextSpec {
+                    name: "skills.md".into(),
+                    path: "context/skills.md".into(),
+                    enabled: true,
+                },
+                ContextSpec {
+                    name: "ARCHITECTURE.md".into(),
+                    path: "context/ARCHITECTURE.md".into(),
+                    enabled: true,
+                },
+                ContextSpec {
+                    name: "conventions.md".into(),
+                    path: "context/conventions.md".into(),
+                    enabled: true,
+                },
             ],
         }
     }

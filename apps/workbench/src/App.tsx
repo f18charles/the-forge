@@ -1,159 +1,111 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  acceptFile,
-  devStageFile,
-  formatError,
-  listStaged,
-  rejectFile,
-  type PendingFile,
-} from "./bridge";
-import { bootWorkbench, openStagedDiff } from "./workbench";
+import { useEffect, useState } from "react";
+import TopBar from "@/components/layout/TopBar";
+import ResizeHandles from "@/components/layout/ResizeHandles";
+import SettingsPage from "@/components/settings/SettingsPage";
+import AgentsTab from "@/components/agents/AgentsTab";
+import ArchitectureTab from "@/components/architecture/ArchitectureTab";
+import ForgeReview from "./ForgeReview";
+import ForgeUsage from "./ForgeUsage";
+import TerminalDrawer from "@/components/layout/TerminalDrawer";
+import { initBridge } from "@/store/subscribe";
+import { useAppStore } from "@/store/useAppStore";
+import { bootWorkbench } from "./workbench";
 import { reportError } from "./bridge";
+import ForgeSearch, { openSearch, type SearchMode } from "./ForgeSearch";
 
-type Tab = "agents" | "file" | "arch";
+type Tab = "agents" | "files" | "arch";
 
-function ReviewDock() {
-  const [staged, setStaged] = useState<PendingFile[]>([]);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState(false);
-  const mounted = useRef(true);
-
-  const refresh = useCallback(async () => {
-    try {
-      const next = await listStaged();
-      if (mounted.current) setStaged(next);
-    } catch (e) {
-      if (mounted.current) {
-        setStatus(formatError(e));
-        setError(true);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 1500);
-    return () => {
-      mounted.current = false;
-      window.clearInterval(timer);
-    };
-  }, [refresh]);
-
-  const accept = async (file: PendingFile) => {
-    try {
-      await acceptFile(file.path, file.proposedHash);
-      setStatus(`Accepted ${file.path}`);
-      setError(false);
-    } catch (e) {
-      setStatus(
-        `Accept failed (${file.path}): ${formatError(e)} — the file changed since review; reopen the diff`,
-      );
-      setError(true);
-    }
-    await refresh();
-  };
-
-  const reject = async (file: PendingFile) => {
-    try {
-      await rejectFile(file.path);
-      setStatus(`Rejected ${file.path}`);
-      setError(false);
-    } catch (e) {
-      setStatus(`Reject failed: ${formatError(e)}`);
-      setError(true);
-    }
-    await refresh();
-  };
-
-  const stageDemo = async () => {
-    try {
-      await devStageFile(
-        "src/spike-demo.ts",
-        `// staged by the spike at ${new Date().toISOString()}\nexport const spike = true\n`,
-      );
-      setStatus("Staged src/spike-demo.ts");
-      setError(false);
-    } catch (e) {
-      setStatus(`Stage failed: ${formatError(e)}`);
-      setError(true);
-    }
-    await refresh();
-  };
-
-  return (
-    <div className="dock">
-      <div className="dock-head">
-        <strong>Agent review</strong>
-        <span className="dock-count">{staged.length} staged</span>
-        <button onClick={() => void stageDemo()}>Stage demo file</button>
-        {status && <span className={error ? "dock-error" : "dock-status"}>{status}</span>}
-      </div>
-      <div className="dock-list">
-        {staged.length === 0 && <span className="dock-empty">Nothing staged.</span>}
-        {staged.map((file) => (
-          <div key={file.path} className="dock-item">
-            <span className={`kind kind-${file.kind}`}>{file.kind}</span>
-            <button className="link" onClick={() => void openStagedDiff(file.path)}>
-              {file.path}
-            </button>
-            <span className="hash">{file.proposedHash.slice(0, 7)}</span>
-            <button onClick={() => void accept(file)}>Accept</button>
-            <button onClick={() => void reject(file)}>Reject</button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+const TABS: { id: Tab; label: string }[] = [
+  { id: "agents", label: "Agents" },
+  { id: "files", label: "File View" },
+  { id: "arch", label: "Architecture & Context" },
+];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("file");
-  const [root, setRoot] = useState("");
+  const mainTab = useAppStore((s) => s.mainTab);
+  const setMainTab = useAppStore((s) => s.setMainTab);
+  const projectRoot = useAppStore((s) => s.projectRoot);
+  const toggleTerminal = useAppStore((s) => s.toggleTerminal);
+  const [searchMode, setSearchMode] = useState<SearchMode | null>(null);
 
   useEffect(() => {
-    bootWorkbench(setRoot).catch((e) => {
+    let cleanup: (() => void) | undefined;
+    void initBridge()
+      .then((fn) => {
+        cleanup = fn;
+      })
+      .catch((e) => void reportError(`bridge init failed: ${String(e)}`));
+    bootWorkbench().catch((e) => {
       console.error("workbench boot failed", e);
-      setRoot(`boot failed: ${String(e)}`);
       void reportError(`workbench boot failed: ${String(e)}`);
     });
+    return () => {
+      if (cleanup) cleanup();
+    };
   }, []);
 
   useEffect(() => {
-    if (tab === "file") {
+    const onSearch = (e: Event) => setSearchMode((e as CustomEvent<SearchMode>).detail);
+    window.addEventListener("forge-search", onSearch);
+    return () => window.removeEventListener("forge-search", onSearch);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key === "`") {
+        e.preventDefault();
+        toggleTerminal();
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        e.stopPropagation();
+        openSearch("files");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        e.stopPropagation();
+        openSearch("text");
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [toggleTerminal]);
+
+  useEffect(() => {
+    if (mainTab === "files") {
       requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
     }
-  }, [tab]);
+  }, [mainTab]);
 
   return (
-    <div className="app">
-      <header className="chrome">
-        <span className="logo">FORGE WORKBENCH</span>
-        <button>Placeholder</button>
-        <button>Placeholder</button>
-        <nav className="tabs">
-          {(["agents", "file", "arch"] as Tab[]).map((t) => (
-            <button
-              key={t}
-              className={tab === t ? "tab active" : "tab"}
-              onClick={() => setTab(t)}
-            >
-              {t === "agents" ? "Agents" : t === "file" ? "File View" : "Architecture"}
-            </button>
-          ))}
-        </nav>
-        <span className="root" title={root}>
-          {root}
+    <div className="forge-app">
+      <TopBar />
+      <nav className="forge-tabs" aria-label="Forge tabs">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            data-tab={t.id}
+            className={mainTab === t.id ? "forge-tab active" : "forge-tab"}
+            onClick={() => setMainTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+        <span className="forge-root" title={projectRoot ?? ""}>
+          {projectRoot ?? ""}
         </span>
-      </header>
+      </nav>
 
       <div className="panes">
-        <section className="pane" style={{ display: tab === "agents" ? "flex" : "none" }}>
-          <div className="placeholder">Agents — placeholder</div>
+        <section className="pane" style={{ display: mainTab === "agents" ? "flex" : "none" }}>
+          <div className="forge-panel" data-testid="agents-panel">
+            <AgentsTab />
+          </div>
         </section>
 
-        <section className="pane" style={{ display: tab === "file" ? "flex" : "none" }}>
-          <ReviewDock />
+        <section className="pane" style={{ display: mainTab === "files" ? "flex" : "none" }}>
+          <ForgeReview />
+          <div className="flex flex-1 min-h-0">
           <div className="wb-grid">
             <div id="wb-titlebar" className="wb-titlebar" />
             <div id="wb-banner" className="wb-banner" />
@@ -162,14 +114,25 @@ export default function App() {
             <div id="wb-editor" className="wb-editor" />
             <div id="wb-aux" className="wb-aux" />
             <div id="wb-panel" className="wb-panel" />
-            <div id="wb-status" className="wb-status" />
+          </div>
+          <ForgeUsage />
           </div>
         </section>
 
-        <section className="pane" style={{ display: tab === "arch" ? "flex" : "none" }}>
-          <div className="placeholder">Architecture — placeholder</div>
+        <section className="pane" style={{ display: mainTab === "arch" ? "flex" : "none" }}>
+          <div className="forge-panel" data-testid="arch-panel">
+            <ArchitectureTab />
+          </div>
+        </section>
+
+        <section className="pane" style={{ display: mainTab === "settings" ? "flex" : "none" }}>
+          <SettingsPage />
         </section>
       </div>
+
+      <TerminalDrawer />
+      {searchMode && <ForgeSearch mode={searchMode} onClose={() => setSearchMode(null)} />}
+      <div id="wb-status" className="wb-status" />
     </div>
   );
 }

@@ -46,7 +46,10 @@ fn collect_js_imports(node: tree_sitter::Node, src: &[u8], out: &mut Vec<ImportR
         if let Some(spec) = node.child_by_field_name("source") {
             if let Ok(text) = spec.utf8_text(src) {
                 let raw = strip_quotes(text);
-                out.push(ImportRef { raw, line: node.start_position().row as u32 + 1 });
+                out.push(ImportRef {
+                    raw,
+                    line: node.start_position().row as u32 + 1,
+                });
             }
         }
     }
@@ -94,7 +97,12 @@ fn collect_rust_imports(node: tree_sitter::Node, src: &[u8], out: &mut Vec<Impor
     if kind == "mod_item" {
         // `mod x;` -> raw = "x"
         if let Ok(text) = node.utf8_text(src) {
-            if let Some(rest) = text.trim_start_matches("mod ").trim_end_matches(';').split_whitespace().next() {
+            if let Some(rest) = text
+                .trim_start_matches("mod ")
+                .trim_end_matches(';')
+                .split_whitespace()
+                .next()
+            {
                 if !rest.is_empty() {
                     out.push(ImportRef {
                         raw: rest.to_string(),

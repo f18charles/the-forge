@@ -10,7 +10,7 @@ import "@codingame/monaco-vscode-html-default-extension";
 
 import * as vscode from "vscode";
 import "vscode/localExtensionHost";
-import { initialize } from "@codingame/monaco-vscode-api";
+import { getService, initialize } from "@codingame/monaco-vscode-api";
 import getConfigurationServiceOverride from "@codingame/monaco-vscode-configuration-service-override";
 import getDialogsServiceOverride from "@codingame/monaco-vscode-dialogs-service-override";
 import getExtensionServiceOverride from "@codingame/monaco-vscode-extensions-service-override";
@@ -35,8 +35,16 @@ import getViewsServiceOverride, {
 } from "@codingame/monaco-vscode-views-service-override";
 import { registerFileSystemOverlay } from "@codingame/monaco-vscode-files-service-override";
 
+import { IStatusbarService } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/statusbar/browser/statusbar.service";
+import { StatusbarAlignment } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/statusbar/browser/statusbar";
 import { fsStat, listStaged, reportError, reportReady, workspaceRoot } from "./bridge";
-import { ReadOnlyFileSystemProvider, StagedFileSystemProvider } from "./fileProvider";
+import { WritableFileSystemProvider, StagedFileSystemProvider } from "./fileProvider";
+import { registerFileCommands } from "./fileOps";
+import { openSearch } from "./ForgeSearch";
+import { listen } from "@tauri-apps/api/event";
+import { useAppStore } from "@/store/useAppStore";
+import { selectErrorCounts, selectPendingCount, selectRunningAgents } from "@/store/selectors";
+import { formatCost, formatTokens } from "@/lib/format";
 
 const workerUrls: Record<string, string> = {
   editorWorkerService: new URL(
@@ -73,16 +81,15 @@ const workerUrls: Record<string, string> = {
 let booted = false;
 let root = "";
 
-export async function bootWorkbench(onReady: (root: string) => void): Promise<void> {
+export async function bootWorkbench(): Promise<void> {
   if (booted) {
-    onReady(root);
     return;
   }
   booted = true;
   root = await workspaceRoot();
   const rootUri = vscode.Uri.file(root);
 
-  const fileProvider = new ReadOnlyFileSystemProvider(root);
+  const fileProvider = new WritableFileSystemProvider(root);
   const stagedProvider = new StagedFileSystemProvider();
   // Must exist before initialize(): the workspace folder is resolved through it.
   registerFileSystemOverlay(1, fileProvider);
@@ -162,11 +169,93 @@ export async function bootWorkbench(onReady: (root: string) => void): Promise<vo
     // VSCode lays out on window resize; the tab switch fires this too.
   });
 
+  await registerForgeCommands();
+  registerFileCommands();
+  await installStatusBarItems();
+  void listen<{ paths: string[] }>("forge://fs_changed", (e) => {
+    fileProvider.notifyChanged(e.payload?.paths ?? []);
+  }).catch(() => undefined);
+
   await openInitialFile(root);
   const ready = Math.round(performance.now());
   console.log("FORGE_READY " + ready);
   await reportReady(ready);
-  onReady(root);
+}
+
+async function registerForgeCommands(): Promise<void> {
+  const store = useAppStore.getState;
+  const commands: Array<[string, () => unknown]> = [
+    ["forge.openSettings", () => store().setMainTab("settings")],
+    ["forge.openTab.agents", () => store().setMainTab("agents")],
+    ["forge.openTab.files", () => store().setMainTab("files")],
+    ["forge.openTab.arch", () => store().setMainTab("arch")],
+    ["forge.stopAll", () => store().stopAll()],
+    ["forge.search.files", () => openSearch("files")],
+    ["forge.search.text", () => openSearch("text")],
+  ];
+  for (const [id, run] of commands) {
+    try {
+      vscode.commands.registerCommand(id, run);
+    } catch (e) {
+      void reportError(`registerCommand ${id} failed: ${String(e)}`);
+    }
+  }
+}
+
+async function installStatusBarItems(): Promise<void> {
+  const statusbar = await getService(IStatusbarService);
+  const align = StatusbarAlignment;
+  const entries = [
+    ["forge.git", "Git branch", align.LEFT, 100],
+    ["forge.context", "Context", align.LEFT, 90],
+    ["forge.agents", "Agents running", align.LEFT, 80],
+    ["forge.review", "Files to review", align.LEFT, 70],
+    ["forge.model", "Model", align.RIGHT, 40],
+    ["forge.usage", "Tokens and cost", align.RIGHT, 30],
+    ["forge.settings", "Settings", align.RIGHT, 10],
+  ] as const;
+  const accessors: Record<string, ReturnType<IStatusbarService["addEntry"]>> = {};
+  const render = () => {
+    const s = useAppStore.getState();
+    const loaded = s.context.files.filter((f) => f.loaded).length;
+    const total = s.context.files.filter((f) => f.enabled).length;
+    const agents = selectRunningAgents(s);
+    const pending = selectPendingCount(s);
+    const errors = selectErrorCounts(s);
+    const activeSession = s.sessions.find((x) => x.id === s.activeSessionId);
+    const model = activeSession?.model ?? s.settings.models.architect.model;
+    const text: Record<string, string> = {
+      "forge.git": `⎇ ${s.git.branch}${s.git.dirty ? "*" : ""}`,
+      "forge.context": `◇ Context ${loaded}/${total}`,
+      "forge.agents": `⚡ ${agents.length} agents`,
+      "forge.review": `${pending} to review (${errors.errors} errors)`,
+      "forge.model": `Model: ${model}`,
+      "forge.usage": `${formatTokens(s.usage.inputTokens + s.usage.outputTokens)} tok · ${s.usage.estimated ? "~" : ""}${formatCost(s.usage.costUsd)}`,
+      "forge.settings": "⚙",
+    };
+    const commands: Record<string, string> = {
+      "forge.context": "forge.openTab.arch",
+      "forge.agents": "forge.openTab.agents",
+      "forge.review": "forge.openTab.files",
+      "forge.settings": "forge.openSettings",
+    };
+    for (const [id] of entries) {
+      const props = {
+        name: id,
+        text: text[id],
+        ariaLabel: text[id],
+        tooltip: text[id],
+        command: commands[id],
+      };
+      if (!accessors[id]) {
+        accessors[id] = statusbar.addEntry(props, id, entries.find((e) => e[0] === id)![2], entries.find((e) => e[0] === id)![3]);
+      } else {
+        accessors[id].update(props);
+      }
+    }
+  };
+  render();
+  useAppStore.subscribe(render);
 }
 
 async function openInitialFile(root: string): Promise<void> {

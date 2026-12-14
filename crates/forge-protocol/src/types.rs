@@ -4,8 +4,14 @@ use std::collections::BTreeMap;
 
 fn default_models() -> ModelSettings {
     ModelSettings {
-        architect: ModelRef { provider: "deepseek".to_string(), model: "deepseek-v4-pro".to_string() },
-        builder: ModelRef { provider: "deepseek".to_string(), model: "deepseek-flash".to_string() },
+        architect: ModelRef {
+            provider: "deepseek".to_string(),
+            model: "deepseek-v4-pro".to_string(),
+        },
+        builder: ModelRef {
+            provider: "deepseek".to_string(),
+            model: "deepseek-flash".to_string(),
+        },
     }
 }
 
@@ -21,55 +27,111 @@ fn default_editor() -> EditorSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Role { Architect, Backend, Tests, Custom }
+pub enum Role {
+    Architect,
+    Backend,
+    Tests,
+    Custom,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum SessionState { Idle, Queued, Running, WaitingForUser, Error }
+pub enum SessionState {
+    Idle,
+    Queued,
+    Running,
+    WaitingForUser,
+    Error,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ChangeKind { New, Modified, Deleted }
+pub enum ChangeKind {
+    New,
+    Modified,
+    Deleted,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ReviewStatus { Pending, Accepted, Rejected, Stale }
+pub enum ReviewStatus {
+    Pending,
+    Accepted,
+    Rejected,
+    Stale,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum DiffOp { Context, Add, Remove }
+pub enum DiffOp {
+    Context,
+    Add,
+    Remove,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ConflictStatus { Open, Approved, Kept, Discussing }
+pub enum ConflictStatus {
+    Open,
+    Approved,
+    Kept,
+    Discussing,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ConflictDecision { Approve, Keep, Discuss }
+pub enum ConflictDecision {
+    Approve,
+    Keep,
+    Discuss,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum GateMode { Hard, Warn }
+pub enum GateMode {
+    Hard,
+    Warn,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ErrorSource { Agent, Terminal, Core }
+pub enum ErrorSource {
+    Agent,
+    Terminal,
+    Core,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ProcessState { Running, Exited, Failed }
+pub enum ProcessState {
+    Running,
+    Exited,
+    Failed,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum NodeKind { Layer, Module }
+pub enum NodeKind {
+    Layer,
+    Module,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum NodeStatus { Unchanged, New, Modified, Planned }
+pub enum NodeStatus {
+    Unchanged,
+    New,
+    Modified,
+    Planned,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ToolCallStatus { Running, Ok, Error }
+pub enum ToolCallStatus {
+    Running,
+    Ok,
+    Error,
+}
 
 // ---------- Session / context ----------
 
@@ -109,7 +171,12 @@ pub struct ContextStatus {
 
 impl Default for ContextStatus {
     fn default() -> Self {
-        Self { files: Vec::new(), all_loaded: false, tokens: 0, mode: GateMode::Hard }
+        Self {
+            files: Vec::new(),
+            all_loaded: false,
+            tokens: 0,
+            mode: GateMode::Hard,
+        }
     }
 }
 
@@ -170,9 +237,21 @@ pub struct Conflict {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum TranscriptItem {
-    UserMessage { id: String, text: String, ts: i64 },
-    AgentMessage { id: String, text: String, ts: i64 },
-    Reasoning { id: String, text: String, ts: i64 },
+    UserMessage {
+        id: String,
+        text: String,
+        ts: i64,
+    },
+    AgentMessage {
+        id: String,
+        text: String,
+        ts: i64,
+    },
+    Reasoning {
+        id: String,
+        text: String,
+        ts: i64,
+    },
     ToolCall {
         id: String,
         name: String,
@@ -181,7 +260,12 @@ pub enum TranscriptItem {
         duration_ms: Option<u64>,
         ts: i64,
     },
-    ContextLoaded { id: String, files: Vec<String>, tokens: u64, ts: i64 },
+    ContextLoaded {
+        id: String,
+        files: Vec<String>,
+        tokens: u64,
+        ts: i64,
+    },
     ReviewRequest {
         id: String,
         path: String,
@@ -190,8 +274,16 @@ pub enum TranscriptItem {
         kind: ChangeKind,
         ts: i64,
     },
-    ConflictRaised { id: String, conflict_id: String, ts: i64 },
-    Error { id: String, message: String, ts: i64 },
+    ConflictRaised {
+        id: String,
+        conflict_id: String,
+        ts: i64,
+    },
+    Error {
+        id: String,
+        message: String,
+        ts: i64,
+    },
 }
 
 // ---------- Processes / errors / usage / git ----------
@@ -222,6 +314,22 @@ pub struct ErrorItem {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct UsageBreakdown {
+    pub system_prompt: u64,
+    pub context_bundle: u64,
+    pub history: u64,
+    pub tool_outputs: u64,
+    pub file_reads: u64,
+    pub user_messages: u64,
+    pub output: u64,
+    pub reasoning: u64,
+    /// True when the provider omitted usage and the breakdown is estimated.
+    #[serde(default)]
+    pub estimated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct UsageInfo {
     pub input_tokens: u64,
     pub output_tokens: u64,
@@ -229,6 +337,8 @@ pub struct UsageInfo {
     /// True when the provider omitted usage and the numbers were estimated.
     #[serde(default)]
     pub estimated: bool,
+    #[serde(default)]
+    pub breakdown: UsageBreakdown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -294,7 +404,10 @@ pub struct ModelRef {
 
 impl ModelRef {
     pub fn new(provider: &str, model: &str) -> Self {
-        Self { provider: provider.to_string(), model: model.to_string() }
+        Self {
+            provider: provider.to_string(),
+            model: model.to_string(),
+        }
     }
 }
 
@@ -324,7 +437,10 @@ pub struct ReasoningSettings {
 
 impl Default for ReasoningSettings {
     fn default() -> Self {
-        Self { architect: ReasoningLevel::High, builder: ReasoningLevel::Off }
+        Self {
+            architect: ReasoningLevel::High,
+            builder: ReasoningLevel::Off,
+        }
     }
 }
 
@@ -335,6 +451,57 @@ impl ReasoningSettings {
             _ => self.builder,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFile {
+    pub path: String,
+    #[serde(default)]
+    pub staged: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFilesResult {
+    pub files: Vec<SearchFile>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextMatch {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    pub text: String,
+    #[serde(default)]
+    pub staged: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchTextResult {
+    pub matches: Vec<TextMatch>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellProfile {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalSettings {
+    /// Empty means the first detected profile.
+    #[serde(default)]
+    pub default_profile: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -380,6 +547,8 @@ pub struct Settings {
     pub approve_shell_commands: bool,
     pub protected_paths: Vec<String>,
     pub editor: EditorSettings,
+    #[serde(default)]
+    pub terminal: TerminalSettings,
     pub theme: Theme,
 }
 
@@ -396,6 +565,7 @@ impl Default for Settings {
             approve_shell_commands: true,
             protected_paths: Vec::new(),
             editor: default_editor(),
+            terminal: TerminalSettings::default(),
             theme: Theme::MaterialDark,
         }
     }
@@ -448,6 +618,8 @@ pub struct Snapshot {
     pub processes: Vec<ProcessInfo>,
     pub errors: Vec<ErrorItem>,
     pub usage: UsageInfo,
+    #[serde(default)]
+    pub usage_breakdown: UsageBreakdown,
     pub context: ContextStatus,
     pub settings: Settings,
     pub arch: ArchGraph,

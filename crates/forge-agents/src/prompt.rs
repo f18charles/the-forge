@@ -27,7 +27,9 @@ pub fn parse_summary_files(final_text: &str) -> Vec<String> {
     let mut in_section = false;
     for line in final_text.lines() {
         let trimmed = line.trim();
-        if trimmed.eq_ignore_ascii_case("FILES CHANGED:") || trimmed.eq_ignore_ascii_case("FILES CHANGED") {
+        if trimmed.eq_ignore_ascii_case("FILES CHANGED:")
+            || trimmed.eq_ignore_ascii_case("FILES CHANGED")
+        {
             in_section = true;
             continue;
         }

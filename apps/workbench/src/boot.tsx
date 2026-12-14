@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { reportError } from "./bridge";
+import "./forge/forge.css";
 import "./style.css";
 
 window.addEventListener("error", (e) => {

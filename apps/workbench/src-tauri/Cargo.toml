@@ -18,10 +18,16 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+forge-core = { path = "../../../crates/forge-core" }
 forge-overlay = { path = "../../../crates/forge-overlay" }
 forge-protocol = { path = "../../../crates/forge-protocol" }
+tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+anyhow = "1"
+tracing = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

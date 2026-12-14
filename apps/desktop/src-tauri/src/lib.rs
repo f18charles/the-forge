@@ -7,6 +7,12 @@ use state::AppState;
 use tauri::Manager;
 
 pub fn run() {
+    // Spec 14 §4: a blank WebKitGTK window on some Linux/Wayland setups is
+    // worked around with these switches. Set FORGE_WEBKIT_COMPAT=1 to opt in.
+    if std::env::var("FORGE_WEBKIT_COMPAT").as_deref() == Ok("1") {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

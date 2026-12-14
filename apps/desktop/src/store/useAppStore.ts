@@ -101,6 +101,7 @@ const emptySettings: Settings = {
   approveShellCommands: true,
   protectedPaths: [],
   editor: { fontSize: 13, wordWrap: false, defaultView: "changes" },
+  terminal: { defaultProfile: "" },
   theme: "materialDark",
 };
 

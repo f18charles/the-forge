@@ -20,6 +20,11 @@ export interface DirEntry {
   isDir: boolean;
 }
 
+export interface FileText {
+  content: string;
+  hash: string;
+}
+
 /** Tauri rejects with the serialised `ForgeError` object; make it readable. */
 export function formatError(e: unknown): string {
   if (typeof e === "string") return e;
@@ -57,39 +62,55 @@ export async function fsReadDir(path: string): Promise<DirEntry[]> {
   return invoke<DirEntry[]>("fs_read_dir", { path });
 }
 
-export async function fsReadFile(path: string): Promise<string> {
-  return invoke<string>("fs_read_file", { path });
+export async function fsReadFile(path: string): Promise<FileText> {
+  return invoke<FileText>("fs_read_file", { path });
+}
+
+export async function fsCreateFile(path: string): Promise<void> {
+  return invoke<void>("fs_create_file", { args: { path } });
+}
+
+export async function fsCreateDir(path: string): Promise<void> {
+  return invoke<void>("fs_create_dir", { args: { path } });
+}
+
+export async function fsRename(from: string, to: string): Promise<void> {
+  return invoke<void>("fs_rename", { args: { from, to } });
+}
+
+export async function fsDelete(path: string, permanent = false): Promise<void> {
+  return invoke<void>("fs_delete", { args: { path, permanent } });
+}
+
+export async function fsCopy(from: string, to: string): Promise<void> {
+  return invoke<void>("fs_copy", { args: { from, to } });
+}
+
+export async function fsWriteFile(
+  path: string,
+  content: string,
+  expectedHash?: string,
+): Promise<string> {
+  return invoke<string>("fs_write_file", { args: { path, content, expectedHash } });
+}
+
+export async function fsReveal(path: string): Promise<void> {
+  return invoke<void>("fs_reveal", { args: { path } });
 }
 
 export async function listStaged(): Promise<PendingFile[]> {
-  return invoke<PendingFile[]>("list_staged");
+  const snap = await invoke<{ pending: PendingFile[] }>("get_snapshot");
+  return snap.pending;
 }
 
 export async function getStagedContent(path: string): Promise<string> {
-  return invoke<string>("get_staged_content", { path });
+  const file = await invoke<{ content: string }>("read_file", { args: { path } });
+  return file.content;
 }
 
 export async function updatePendingFile(
   path: string,
   content: string,
 ): Promise<PendingFile> {
-  return invoke<PendingFile>("update_pending_file", { path, content });
-}
-
-export async function acceptFile(
-  path: string,
-  contentHash: string,
-): Promise<void> {
-  return invoke<void>("accept_file", { path, contentHash });
-}
-
-export async function rejectFile(path: string): Promise<void> {
-  return invoke<void>("reject_file", { path });
-}
-
-export async function devStageFile(
-  path: string,
-  content: string,
-): Promise<PendingFile> {
-  return invoke<PendingFile>("dev_stage_file", { path, content });
+  return invoke<PendingFile>("update_pending_file", { args: { path, content } });
 }

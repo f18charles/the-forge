@@ -3,14 +3,46 @@ use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
+/// Windows device names are invalid (or refer to devices) on Windows; reject
+/// them on every platform so a project authored on Linux still checks out and
+/// opens on Windows.
+fn is_reserved_windows_name(segment: &str) -> bool {
+    let trimmed = segment.trim_end_matches(['.', ' ']);
+    let base = trimmed.split('.').next().unwrap_or("");
+    let upper = base.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (upper.len() == 4
+            && (upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper.as_bytes()[3].is_ascii_digit()
+            && upper.as_bytes()[3] != b'0')
+}
+
 /// Join a project-relative path onto `root`, rejecting escapes.
-/// Trust rule: agents only ever name project-relative paths; we hard-fail otherwise.
+/// Protocol paths always use `/`, never backslashes, drive letters or UNC
+/// prefixes. Trust rule: agents only ever name project-relative paths; we
+/// hard-fail otherwise.
 pub fn safe_join(root: &Path, rel: &str) -> ForgeResult<PathBuf> {
     if rel.is_empty() {
         return Err(ForgeError::path_escapes("empty path"));
     }
+    if rel.contains('\0') {
+        return Err(ForgeError::path_escapes(format!("NUL in path: {rel}")));
+    }
     if rel.contains('\\') {
-        return Err(ForgeError::path_escapes(format!("backslash in path: {rel}")));
+        return Err(ForgeError::path_escapes(format!(
+            "backslash in path: {rel}"
+        )));
+    }
+    // Reject Windows drive prefixes ("C:/...") and UNC-style "//server/share"
+    // on every platform; on Unix `C:/foo` is otherwise a legal relative path.
+    let bytes = rel.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(ForgeError::path_escapes(format!(
+            "drive prefix in path: {rel}"
+        )));
+    }
+    if rel.starts_with('/') || rel.starts_with("//") {
+        return Err(ForgeError::path_escapes(format!("absolute path: {rel}")));
     }
     let p = Path::new(rel);
     if p.is_absolute() {
@@ -19,6 +51,19 @@ pub fn safe_join(root: &Path, rel: &str) -> ForgeResult<PathBuf> {
     for c in p.components() {
         if matches!(c, Component::ParentDir) {
             return Err(ForgeError::path_escapes(format!("parent segment in {rel}")));
+        }
+        if let Component::Normal(segment) = c {
+            let segment = segment.to_string_lossy();
+            if segment.ends_with('.') || segment.ends_with(' ') {
+                return Err(ForgeError::invalid(format!(
+                    "trailing dot/space in path: {rel}"
+                )));
+            }
+            if is_reserved_windows_name(&segment) {
+                return Err(ForgeError::invalid(format!(
+                    "reserved Windows name in path: {rel}"
+                )));
+            }
         }
     }
     let joined = root.join(p);
@@ -75,7 +120,11 @@ pub fn atomic_write(path: &Path, content: &str) -> ForgeResult<()> {
     }
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        ForgeError::io(format!("rename {} -> {}: {e}", tmp.display(), path.display()))
+        ForgeError::io(format!(
+            "rename {} -> {}: {e}",
+            tmp.display(),
+            path.display()
+        ))
     })?;
     Ok(())
 }

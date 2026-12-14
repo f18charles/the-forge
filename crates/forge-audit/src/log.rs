@@ -29,7 +29,11 @@ impl AuditLog {
             File::create(&path)
                 .map_err(|e| ForgeError::io(format!("create {}: {e}", path.display())))?;
         }
-        Ok(Self { path, last_hash, next_seq })
+        Ok(Self {
+            path,
+            last_hash,
+            next_seq,
+        })
     }
 
     pub fn append(
@@ -97,7 +101,11 @@ impl AuditLog {
             prev_hash = entry.hash.clone();
             entries += 1;
         }
-        Ok(VerifyReport { ok: first_bad.is_none(), entries, first_bad_seq: first_bad })
+        Ok(VerifyReport {
+            ok: first_bad.is_none(),
+            entries,
+            first_bad_seq: first_bad,
+        })
     }
 
     pub fn tail(&self, n: usize) -> ForgeResult<Vec<AuditEntry>> {
@@ -106,7 +114,8 @@ impl AuditLog {
         let reader = BufReader::new(f);
         let mut all = Vec::new();
         for line in reader.lines() {
-            let line = line.map_err(|e| ForgeError::io(format!("read {}: {e}", self.path.display())))?;
+            let line =
+                line.map_err(|e| ForgeError::io(format!("read {}: {e}", self.path.display())))?;
             if line.trim().is_empty() {
                 continue;
             }
@@ -122,8 +131,8 @@ fn read_tail(path: &Path) -> ForgeResult<(String, u64)> {
     if !path.exists() {
         return Ok((GENESIS_PREV_HASH.to_string(), 0));
     }
-    let f = File::open(path)
-        .map_err(|e| ForgeError::io(format!("open {}: {e}", path.display())))?;
+    let f =
+        File::open(path).map_err(|e| ForgeError::io(format!("open {}: {e}", path.display())))?;
     let reader = BufReader::new(f);
     let mut last: Option<AuditEntry> = None;
     for line in reader.lines() {
@@ -154,8 +163,10 @@ mod tests {
     #[test]
     fn chain_verifies() {
         let (d, mut l) = tmp_log();
-        l.append(Some("s1"), AuditKind::ToolCall, serde_json::json!({"n": 1})).unwrap();
-        l.append(None, AuditKind::Warning, serde_json::json!({"w": true})).unwrap();
+        l.append(Some("s1"), AuditKind::ToolCall, serde_json::json!({"n": 1}))
+            .unwrap();
+        l.append(None, AuditKind::Warning, serde_json::json!({"w": true}))
+            .unwrap();
         let r = AuditLog::verify(&d.path().join("audit.log")).unwrap();
         assert!(r.ok);
         assert_eq!(r.entries, 2);
@@ -164,8 +175,14 @@ mod tests {
     #[test]
     fn tamper_breaks_chain() {
         let (d, mut l) = tmp_log();
-        l.append(Some("s1"), AuditKind::Staged, serde_json::json!({"p": "a"})).unwrap();
-        l.append(Some("s1"), AuditKind::Accepted, serde_json::json!({"p": "a"})).unwrap();
+        l.append(Some("s1"), AuditKind::Staged, serde_json::json!({"p": "a"}))
+            .unwrap();
+        l.append(
+            Some("s1"),
+            AuditKind::Accepted,
+            serde_json::json!({"p": "a"}),
+        )
+        .unwrap();
         let path = d.path().join("audit.log");
         let content = fs::read_to_string(&path).unwrap();
         let mut lines: Vec<&str> = content.lines().collect();
@@ -179,11 +196,13 @@ mod tests {
     #[test]
     fn reopen_continues_chain() {
         let (d, mut l) = tmp_log();
-        l.append(None, AuditKind::ContextLoaded, serde_json::json!({"f": 4})).unwrap();
+        l.append(None, AuditKind::ContextLoaded, serde_json::json!({"f": 4}))
+            .unwrap();
         let path = d.path().join("audit.log");
         drop(l);
         let mut l2 = AuditLog::open(path.clone()).unwrap();
-        l2.append(None, AuditKind::ToolCall, serde_json::json!({"n": 2})).unwrap();
+        l2.append(None, AuditKind::ToolCall, serde_json::json!({"n": 2}))
+            .unwrap();
         let r = AuditLog::verify(&path).unwrap();
         assert!(r.ok);
         assert_eq!(r.entries, 2);

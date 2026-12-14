@@ -42,18 +42,41 @@ pub struct ForgeError {
 
 impl ForgeError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self {
+            code,
+            message: message.into(),
+        }
     }
-    pub fn hash_mismatch(message: impl Into<String>) -> Self { Self::new(ErrorCode::HashMismatch, message) }
-    pub fn context_not_loaded(message: impl Into<String>) -> Self { Self::new(ErrorCode::ContextNotLoaded, message) }
-    pub fn path_escapes(message: impl Into<String>) -> Self { Self::new(ErrorCode::PathEscapes, message) }
-    pub fn not_found(message: impl Into<String>) -> Self { Self::new(ErrorCode::NotFound, message) }
-    pub fn protected_path(message: impl Into<String>) -> Self { Self::new(ErrorCode::ProtectedPath, message) }
-    pub fn budget_exceeded(message: impl Into<String>) -> Self { Self::new(ErrorCode::BudgetExceeded, message) }
-    pub fn provider(message: impl Into<String>) -> Self { Self::new(ErrorCode::Provider, message) }
-    pub fn io(message: impl Into<String>) -> Self { Self::new(ErrorCode::Io, message) }
-    pub fn invalid(message: impl Into<String>) -> Self { Self::new(ErrorCode::Invalid, message) }
-    pub fn internal(message: impl Into<String>) -> Self { Self::new(ErrorCode::Internal, message) }
+    pub fn hash_mismatch(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::HashMismatch, message)
+    }
+    pub fn context_not_loaded(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::ContextNotLoaded, message)
+    }
+    pub fn path_escapes(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::PathEscapes, message)
+    }
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NotFound, message)
+    }
+    pub fn protected_path(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::ProtectedPath, message)
+    }
+    pub fn budget_exceeded(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::BudgetExceeded, message)
+    }
+    pub fn provider(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Provider, message)
+    }
+    pub fn io(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Io, message)
+    }
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Invalid, message)
+    }
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Internal, message)
+    }
 }
 
 impl fmt::Display for ForgeError {

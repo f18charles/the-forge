@@ -43,7 +43,10 @@ pub fn migrate_settings(v: &mut serde_json::Value) {
         .and_then(|p| p.as_str())
         .unwrap_or("deepseek")
         .to_string();
-    let legacy_base_url = obj.get("baseUrl").and_then(|b| b.as_str()).map(str::to_string);
+    let legacy_base_url = obj
+        .get("baseUrl")
+        .and_then(|b| b.as_str())
+        .map(str::to_string);
 
     // Legacy global fields are gone from the model.
     obj.remove("baseUrl");
@@ -81,9 +84,15 @@ pub fn migrate_settings(v: &mut serde_json::Value) {
                 .collect()
         })
         .unwrap_or_default();
-    let first_known = known.first().cloned().unwrap_or_else(|| "deepseek".to_string());
+    let first_known = known
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "deepseek".to_string());
     if !known.is_empty() && !known.contains(&default_provider) {
-        obj.insert("provider".to_string(), serde_json::Value::String(first_known.clone()));
+        obj.insert(
+            "provider".to_string(),
+            serde_json::Value::String(first_known.clone()),
+        );
     }
 
     if let Some(models) = obj.get_mut("models").and_then(|m| m.as_object_mut()) {
@@ -98,9 +107,7 @@ pub fn migrate_settings(v: &mut serde_json::Value) {
                     "model": migrated
                 });
             } else if let Some(provider) = entry.get("provider").and_then(|p| p.as_str()) {
-                if !known.is_empty()
-                    && !known.iter().any(|k| k == provider)
-                {
+                if !known.is_empty() && !known.iter().any(|k| k == provider) {
                     entry["provider"] = serde_json::Value::String(first_known.clone());
                 }
             }
@@ -131,8 +138,7 @@ pub fn save_settings_to(p: &std::path::Path, s: &Settings) -> ForgeResult<()> {
         provider.api_key_set = false;
     }
     let json = serde_json::to_string_pretty(&clone)?;
-    std::fs::write(p, json)
-        .map_err(|e| ForgeError::io(format!("write {}: {e}", p.display())))?;
+    std::fs::write(p, json).map_err(|e| ForgeError::io(format!("write {}: {e}", p.display())))?;
     Ok(())
 }
 
@@ -164,18 +170,33 @@ pub fn get_api_key(provider_id: &str) -> Option<String> {
     entry.get_password().ok().filter(|k| !k.is_empty())
 }
 
+/// Keychain failure text with the OS-specific fix so the UI can show it as-is.
+pub fn keyring_unavailable_message(detail: &str) -> String {
+    if cfg!(target_os = "windows") {
+        format!(
+            "OS keychain unavailable: {detail}. Fix: check Windows Credential Manager is running, then retry."
+        )
+    } else if cfg!(target_os = "linux") {
+        format!(
+            "OS keychain unavailable: {detail}. Fix: start a keyring such as gnome-keyring-daemon --start --components=secrets inside a D-Bus session (or enrol an encrypted-file fallback in Settings)."
+        )
+    } else {
+        format!("OS keychain unavailable: {detail}. Fix: unlock the system keychain, then retry.")
+    }
+}
+
 pub fn set_api_key(provider_id: &str, key: &str) -> ForgeResult<()> {
     let entry = keyring::Entry::new(SERVICE, &user_for(provider_id))
-        .map_err(|e| ForgeError::internal(format!("keyring: {e}")))?;
+        .map_err(|e| ForgeError::internal(keyring_unavailable_message(&e.to_string())))?;
     entry
         .set_password(key)
-        .map_err(|e| ForgeError::internal(format!("keyring set: {e}")))?;
+        .map_err(|e| ForgeError::internal(keyring_unavailable_message(&e.to_string())))?;
     Ok(())
 }
 
 pub fn clear_api_key(provider_id: &str) -> ForgeResult<()> {
     let entry = keyring::Entry::new(SERVICE, &user_for(provider_id))
-        .map_err(|e| ForgeError::internal(format!("keyring: {e}")))?;
+        .map_err(|e| ForgeError::internal(keyring_unavailable_message(&e.to_string())))?;
     let _ = entry.delete_credential();
     Ok(())
 }
@@ -246,7 +267,10 @@ mod tests {
         migrate_settings(&mut v);
         let s: Settings = serde_json::from_value(v).unwrap();
         assert_eq!(s.providers.len(), 1);
-        assert_eq!(s.providers[0].headers.get("X-Test").map(String::as_str), Some("1"));
+        assert_eq!(
+            s.providers[0].headers.get("X-Test").map(String::as_str),
+            Some("1")
+        );
     }
 
     #[test]
@@ -264,11 +288,26 @@ mod tests {
     }
 
     #[test]
+    fn keyring_errors_include_a_fix() {
+        let msg = keyring_unavailable_message("no secret service");
+        assert!(msg.contains("no secret service"));
+        assert!(msg.contains("Fix:"));
+        assert!(
+            msg.contains("keyring")
+                || msg.contains("Credential Manager")
+                || msg.contains("keychain")
+        );
+    }
+
+    #[test]
     fn current_ids_are_left_alone() {
         let mut s = Settings::default();
         populate_key_state(&mut s);
         assert_eq!(s.models.architect.model, "deepseek-v4-pro");
         assert_eq!(s.models.builder.model, "deepseek-flash");
-        assert_eq!(s.models.architect, forge_protocol::ModelRef::new("deepseek", "deepseek-v4-pro"));
+        assert_eq!(
+            s.models.architect,
+            forge_protocol::ModelRef::new("deepseek", "deepseek-v4-pro")
+        );
     }
 }

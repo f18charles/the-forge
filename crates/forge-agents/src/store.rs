@@ -27,12 +27,17 @@ impl Store {
             "#,
         )
         .map_err(|e| ForgeError::io(format!("schema: {e}")))?;
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
     }
 
     pub fn save_session(&self, s: &SessionInfo) -> ForgeResult<()> {
         let json = serde_json::to_string(s)?;
-        let c = self.conn.lock().map_err(|_| ForgeError::internal("db poisoned"))?;
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| ForgeError::internal("db poisoned"))?;
         c.execute(
             "INSERT INTO sessions(id, json) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
             params![s.id, json],
@@ -42,7 +47,10 @@ impl Store {
     }
 
     pub fn load_sessions(&self) -> ForgeResult<Vec<SessionInfo>> {
-        let c = self.conn.lock().map_err(|_| ForgeError::internal("db poisoned"))?;
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| ForgeError::internal("db poisoned"))?;
         let mut stmt = c
             .prepare("SELECT json FROM sessions")
             .map_err(|e| ForgeError::io(format!("load_sessions prep: {e}")))?;
@@ -63,7 +71,10 @@ impl Store {
 
     pub fn append_transcript(&self, sid: &str, item: &TranscriptItem) -> ForgeResult<()> {
         let json = serde_json::to_string(item)?;
-        let c = self.conn.lock().map_err(|_| ForgeError::internal("db poisoned"))?;
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| ForgeError::internal("db poisoned"))?;
         let seq: i64 = c
             .query_row(
                 "SELECT COALESCE(MAX(seq), -1) + 1 FROM transcript WHERE session_id = ?1",
@@ -80,7 +91,10 @@ impl Store {
     }
 
     pub fn load_transcript(&self, sid: &str) -> ForgeResult<Vec<TranscriptItem>> {
-        let c = self.conn.lock().map_err(|_| ForgeError::internal("db poisoned"))?;
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| ForgeError::internal("db poisoned"))?;
         let mut stmt = c
             .prepare("SELECT json FROM transcript WHERE session_id = ?1 ORDER BY seq")
             .map_err(|e| ForgeError::io(format!("load_transcript prep: {e}")))?;
@@ -101,7 +115,10 @@ impl Store {
 
     pub fn append_history(&self, sid: &str, m: &ChatMessage) -> ForgeResult<()> {
         let json = serde_json::to_string(m)?;
-        let c = self.conn.lock().map_err(|_| ForgeError::internal("db poisoned"))?;
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| ForgeError::internal("db poisoned"))?;
         let seq: i64 = c
             .query_row(
                 "SELECT COALESCE(MAX(seq), -1) + 1 FROM history WHERE session_id = ?1",
@@ -118,7 +135,10 @@ impl Store {
     }
 
     pub fn load_history(&self, sid: &str) -> ForgeResult<Vec<ChatMessage>> {
-        let c = self.conn.lock().map_err(|_| ForgeError::internal("db poisoned"))?;
+        let c = self
+            .conn
+            .lock()
+            .map_err(|_| ForgeError::internal("db poisoned"))?;
         let mut stmt = c
             .prepare("SELECT json FROM history WHERE session_id = ?1 ORDER BY seq")
             .map_err(|e| ForgeError::io(format!("load_history prep: {e}")))?;

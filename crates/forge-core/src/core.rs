@@ -12,7 +12,7 @@ use forge_overlay::Overlay;
 use forge_protocol::{
     ArchGraph, Conflict, ConflictDecision, ConflictStatus, CoreEvent, DirEntry, ErrorItem,
     ErrorSource, FileContent, FileDiff, ForgeError, ForgeResult, ModelInfo, PendingFile,
-    ProviderTestResult, Role, SessionInfo, SessionState, Settings, Snapshot,
+    ProviderTestResult, Role, SessionInfo, SessionState, Settings, ShellProfile, Snapshot,
 };
 use forge_term::TermManager;
 use std::collections::HashMap;
@@ -64,6 +64,7 @@ impl Core {
 
     pub async fn open_project(self: &Arc<Self>, path: &str) -> ForgeResult<Snapshot> {
         let project = Project::open(path)?;
+        self.term.set_root(project.root.clone());
         let overlay = Arc::new(Mutex::new(project.overlay()));
         let index = Arc::new(Mutex::new(ProjectIndex::build(&project.root)));
         let rules = Arc::new(Rules::load(&project.root)?);
@@ -75,7 +76,10 @@ impl Core {
         let sessions = store.load_sessions().unwrap_or_default();
         let mut transcripts = std::collections::BTreeMap::new();
         for s in &sessions {
-            transcripts.insert(s.id.clone(), store.load_transcript(&s.id).unwrap_or_default());
+            transcripts.insert(
+                s.id.clone(),
+                store.load_transcript(&s.id).unwrap_or_default(),
+            );
         }
 
         // Track conflicts so a resync or snapshot can restore a suspended run.
@@ -128,29 +132,35 @@ impl Core {
         let sessions = st.store.load_sessions().unwrap_or_default();
         let mut transcripts = std::collections::BTreeMap::new();
         for s in &sessions {
-            transcripts.insert(s.id.clone(), st.store.load_transcript(&s.id).unwrap_or_default());
+            transcripts.insert(
+                s.id.clone(),
+                st.store.load_transcript(&s.id).unwrap_or_default(),
+            );
         }
         let pending = st.overlay.lock().unwrap().list();
         let context = ContextGate::new(st.project.root.clone()).status()?;
         let arch = st.index.lock().unwrap().to_arch_graph(&st.rules, &[]);
+        let git = git_info(&st.project.root);
+        let mut conflicts_list: Vec<Conflict> =
+            st.conflicts.lock().unwrap().values().cloned().collect();
+        conflicts_list.sort_by_key(|c| c.created_at);
+        let processes = self.term.list();
+        let usage = self.budget.lock().unwrap().usage();
+        let settings = self.settings.lock().unwrap().clone();
         Ok(Snapshot {
             project_root: Some(st.project.root.to_string_lossy().to_string()),
             project_name: st.project.name.clone(),
-            git: git_info(&st.project.root),
+            git,
             sessions,
             transcripts,
             pending,
-            conflicts: {
-                let mut list: Vec<Conflict> =
-                    st.conflicts.lock().unwrap().values().cloned().collect();
-                list.sort_by_key(|c| c.created_at);
-                list
-            },
-            processes: self.term.list(),
+            conflicts: conflicts_list,
+            processes,
             errors: Vec::new(),
-            usage: forge_protocol::UsageInfo::default(),
+            usage_breakdown: usage.breakdown.clone(),
+            usage,
             context,
-            settings: self.settings.lock().unwrap().clone(),
+            settings,
             arch,
         })
     }
@@ -176,7 +186,8 @@ impl Core {
         if let Ok(read) = std::fs::read_dir(&base) {
             for e in read.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
-                if name == ".forge" || name == "node_modules" || name == "target" || name == ".git" {
+                if name == ".forge" || name == "node_modules" || name == "target" || name == ".git"
+                {
                     continue;
                 }
                 let rel = e
@@ -185,7 +196,11 @@ impl Core {
                     .map(|p| p.to_string_lossy().replace('\\', "/"))
                     .unwrap_or_else(|_| name.clone());
                 let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                out.push(DirEntry { name, path: rel, is_dir });
+                out.push(DirEntry {
+                    name,
+                    path: rel,
+                    is_dir,
+                });
             }
         }
         // Overlay-added files.
@@ -195,7 +210,11 @@ impl Core {
                 if parent == path {
                     let name = pf.path.rsplit('/').next().unwrap_or(&pf.path).to_string();
                     if !out.iter().any(|e| e.path == pf.path) {
-                        out.push(DirEntry { name, path: pf.path, is_dir: false });
+                        out.push(DirEntry {
+                            name,
+                            path: pf.path,
+                            is_dir: false,
+                        });
                     }
                 }
             }
@@ -213,10 +232,19 @@ impl Core {
             .ok_or_else(|| ForgeError::not_found(format!("file not found: {path}")))?;
         let hash = forge_overlay::hash_content(&content);
         let language = language_for(path);
-        Ok(FileContent { path: path.to_string(), content, hash, language })
+        Ok(FileContent {
+            path: path.to_string(),
+            content,
+            hash,
+            language,
+        })
     }
 
-    pub async fn create_session(self: &Arc<Self>, role: Role, name: &str) -> ForgeResult<SessionInfo> {
+    pub async fn create_session(
+        self: &Arc<Self>,
+        role: Role,
+        name: &str,
+    ) -> ForgeResult<SessionInfo> {
         self.require_state()?;
         let settings = self.settings.lock().unwrap().clone();
         let info = forge_agents::agent::new_session(role, name, &settings);
@@ -326,8 +354,13 @@ impl Core {
         self.require_state()?;
         let guard = self.state.lock().unwrap();
         let st = guard.as_ref().unwrap();
-        let p = st.overlay.lock().unwrap().update_by_user(path, content.to_string())?;
-        self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
+        let p = st
+            .overlay
+            .lock()
+            .unwrap()
+            .update_by_user(path, content.to_string())?;
+        self.bus
+            .emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
         Ok(p)
     }
 
@@ -349,11 +382,14 @@ impl Core {
                     idx.update_file(path, &c);
                 }
             }
-            self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
-            self.bus.emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
-                paths: vec![path.to_string()],
-            }));
-            self.bus.emit(CoreEvent::GitUpdated(git_info(&st.project.root)));
+            self.bus
+                .emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
+            self.bus
+                .emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
+                    paths: vec![path.to_string()],
+                }));
+            self.bus
+                .emit(CoreEvent::GitUpdated(git_info(&st.project.root)));
             let arch = st.index.lock().unwrap().to_arch_graph(&st.rules, &[]);
             self.bus.emit(CoreEvent::ArchUpdated(arch));
         }
@@ -372,10 +408,12 @@ impl Core {
                 serde_json::json!({"path": path}),
             );
         }
-        self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
-        self.bus.emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
-            paths: vec![path.to_string()],
-        }));
+        self.bus
+            .emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
+        self.bus
+            .emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
+                paths: vec![path.to_string()],
+            }));
         Ok(())
     }
 
@@ -389,7 +427,9 @@ impl Core {
         // Update the tracked record first so the returned conflict is the real one.
         let updated = {
             let guard = self.state.lock().unwrap();
-            let st = guard.as_ref().ok_or_else(|| ForgeError::not_found("no project open"))?;
+            let st = guard
+                .as_ref()
+                .ok_or_else(|| ForgeError::not_found("no project open"))?;
             let mut map = st.conflicts.lock().unwrap();
             let c = map
                 .get_mut(id)
@@ -425,13 +465,17 @@ impl Core {
         forge_context::write_context_file(&st.project.root, &m, name, content)
     }
 
-    pub async fn reorder_context_files(&self, order: &[String]) -> ForgeResult<forge_protocol::ContextStatus> {
+    pub async fn reorder_context_files(
+        &self,
+        order: &[String],
+    ) -> ForgeResult<forge_protocol::ContextStatus> {
         self.require_state()?;
         let guard = self.state.lock().unwrap();
         let st = guard.as_ref().unwrap();
         let gate = ContextGate::new(st.project.root.clone());
         let status = gate.reorder(order)?;
-        self.bus.emit(CoreEvent::ContextStatusChanged(status.clone()));
+        self.bus
+            .emit(CoreEvent::ContextStatusChanged(status.clone()));
         Ok(status)
     }
 
@@ -443,7 +487,33 @@ impl Core {
         Ok(graph)
     }
 
-    pub async fn term_open(&self, label: &str, command: &str) -> ForgeResult<forge_protocol::ProcessInfo> {
+    pub fn list_shell_profiles(&self) -> Vec<ShellProfile> {
+        crate::shell_profiles::list_shell_profiles()
+    }
+
+    pub async fn term_open(
+        &self,
+        label: &str,
+        command: &str,
+        profile_id: Option<&str>,
+    ) -> ForgeResult<forge_protocol::ProcessInfo> {
+        if let Some(id) = profile_id {
+            let profile = crate::shell_profiles::find_profile(id)
+                .ok_or_else(|| ForgeError::not_found(format!("shell profile: {id}")))?;
+            return self.term.open_profile(label, &profile.path, &profile.args);
+        }
+        if command.is_empty() {
+            let default_id = self
+                .settings
+                .lock()
+                .unwrap()
+                .terminal
+                .default_profile
+                .clone();
+            if let Some(profile) = crate::shell_profiles::find_profile(&default_id) {
+                return self.term.open_profile(label, &profile.path, &profile.args);
+            }
+        }
         self.term.open(label, command)
     }
     pub async fn term_input(&self, id: &str, data: &str) -> ForgeResult<()> {
@@ -465,12 +535,21 @@ impl Core {
         settings: &Settings,
         provider_id: &str,
     ) -> Option<forge_protocol::ProviderConfig> {
-        let id = if provider_id.is_empty() { &settings.provider } else { provider_id };
+        let id = if provider_id.is_empty() {
+            &settings.provider
+        } else {
+            provider_id
+        };
         settings
             .providers
             .iter()
             .find(|p| p.id == id)
-            .or_else(|| settings.providers.iter().find(|p| p.id == settings.provider))
+            .or_else(|| {
+                settings
+                    .providers
+                    .iter()
+                    .find(|p| p.id == settings.provider)
+            })
             .cloned()
     }
 
@@ -513,7 +592,9 @@ impl Core {
     pub fn set_api_key(&self, provider_id: &str, key: &str) -> ForgeResult<Settings> {
         let mut settings = self.settings.lock().unwrap().clone();
         if !settings.providers.iter().any(|p| p.id == provider_id) {
-            return Err(ForgeError::not_found(format!("unknown provider: {provider_id}")));
+            return Err(ForgeError::not_found(format!(
+                "unknown provider: {provider_id}"
+            )));
         }
         set_api_key(provider_id, key)?;
         for provider in &mut settings.providers {
@@ -529,7 +610,9 @@ impl Core {
     pub fn clear_api_key(&self, provider_id: &str) -> ForgeResult<Settings> {
         let mut settings = self.settings.lock().unwrap().clone();
         if !settings.providers.iter().any(|p| p.id == provider_id) {
-            return Err(ForgeError::not_found(format!("unknown provider: {provider_id}")));
+            return Err(ForgeError::not_found(format!(
+                "unknown provider: {provider_id}"
+            )));
         }
         crate::settings::clear_api_key(provider_id)?;
         for provider in &mut settings.providers {
@@ -540,6 +623,205 @@ impl Core {
         save_settings(&settings)?;
         *self.settings.lock().unwrap() = settings.clone();
         Ok(settings)
+    }
+
+    fn user_op(
+        &self,
+        op: &str,
+        path: &str,
+        extra: serde_json::Value,
+        changed: Vec<String>,
+    ) -> ForgeResult<()> {
+        self.require_state()?;
+        let guard = self.state.lock().unwrap();
+        let st = guard.as_ref().unwrap();
+        if let Ok(mut a) = st.audit.lock() {
+            a.append(
+                None,
+                forge_audit::AuditKind::UserFileOp,
+                serde_json::json!({"op": op, "path": path, "detail": extra}),
+            )?;
+        }
+        if !changed.is_empty() {
+            self.bus
+                .emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
+                    paths: changed,
+                }));
+        }
+        self.bus
+            .emit(CoreEvent::GitUpdated(git_info(&st.project.root)));
+        Ok(())
+    }
+
+    pub async fn fs_create_file(&self, path: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::create_file(&st.project.root, path)?;
+        }
+        self.user_op(
+            "create_file",
+            path,
+            serde_json::json!({}),
+            vec![path.to_string()],
+        )
+    }
+
+    pub async fn fs_create_dir(&self, path: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::create_dir(&st.project.root, path)?;
+        }
+        self.user_op(
+            "create_dir",
+            path,
+            serde_json::json!({}),
+            vec![path.to_string()],
+        )
+    }
+
+    pub async fn fs_rename(&self, from: &str, to: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::rename(&st.project.root, from, to)?;
+        }
+        self.user_op(
+            "rename",
+            from,
+            serde_json::json!({"to": to}),
+            vec![from.to_string(), to.to_string()],
+        )
+    }
+
+    pub async fn fs_delete(&self, path: &str, permanent: bool) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::delete(&st.project.root, path, permanent)?;
+        }
+        self.user_op(
+            "delete",
+            path,
+            serde_json::json!({"permanent": permanent}),
+            vec![path.to_string()],
+        )
+    }
+
+    pub async fn fs_copy(&self, from: &str, to: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::copy(&st.project.root, from, to)?;
+        }
+        self.user_op(
+            "copy",
+            from,
+            serde_json::json!({"to": to}),
+            vec![from.to_string(), to.to_string()],
+        )
+    }
+
+    pub async fn fs_write_file(
+        &self,
+        path: &str,
+        content: &str,
+        expected_hash: Option<&str>,
+    ) -> ForgeResult<String> {
+        self.require_state()?;
+        let hash = {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            let hash = crate::userfs::write_file(&st.project.root, path, content, expected_hash)?;
+            if let Ok(mut idx) = st.index.lock() {
+                idx.update_file(path, content);
+            }
+            if let Ok(mut ov) = st.overlay.lock() {
+                if ov.list().iter().any(|p| p.path == path) {
+                    let _ = ov.update_by_user(path, content.to_string());
+                }
+            }
+            hash
+        };
+        self.user_op(
+            "write_file",
+            path,
+            serde_json::json!({"bytes": content.len()}),
+            vec![path.to_string()],
+        )?;
+        Ok(hash)
+    }
+
+    pub async fn fs_reveal(&self, path: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        let guard = self.state.lock().unwrap();
+        let st = guard.as_ref().unwrap();
+        crate::userfs::reveal(&st.project.root, path)
+    }
+
+    fn staged_view(st: &ProjectState) -> std::collections::BTreeMap<String, String> {
+        let mut out = std::collections::BTreeMap::new();
+        if let Ok(ov) = st.overlay.lock() {
+            for p in ov.list() {
+                if p.kind == forge_protocol::ChangeKind::Deleted {
+                    continue;
+                }
+                if let Ok(Some(content)) = ov.read_through(&p.path) {
+                    out.insert(p.path, content);
+                }
+            }
+        }
+        out
+    }
+
+    pub async fn search_files(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> ForgeResult<forge_protocol::SearchFilesResult> {
+        self.require_state()?;
+        let guard = self.state.lock().unwrap();
+        let st = guard.as_ref().unwrap();
+        let staged = Self::staged_view(st);
+        Ok(crate::search::search_files(
+            &st.project.root,
+            query,
+            limit,
+            &staged,
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn search_text(
+        &self,
+        pattern: &str,
+        regex: bool,
+        case_sensitive: bool,
+        include: Option<&str>,
+        exclude: Option<&str>,
+        limit: usize,
+    ) -> ForgeResult<forge_protocol::SearchTextResult> {
+        self.require_state()?;
+        let guard = self.state.lock().unwrap();
+        let st = guard.as_ref().unwrap();
+        let staged = Self::staged_view(st);
+        crate::search::search_text(
+            &st.project.root,
+            pattern,
+            regex,
+            case_sensitive,
+            include,
+            exclude,
+            limit,
+            &staged,
+        )
+        .map_err(ForgeError::invalid)
     }
 
     pub fn shutdown(&self) {
@@ -564,7 +846,6 @@ fn language_for(path: &str) -> String {
     }
     .to_string()
 }
-
 
 // Silence: ErrorSource/ErrorItem imported for future enrichment.
 #[allow(dead_code)]

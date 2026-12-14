@@ -13,6 +13,9 @@ import type {
   Role,
   SessionInfo,
   Settings,
+  ShellProfile,
+  SearchFilesResult,
+  SearchTextResult,
   Snapshot,
 } from "@/types/protocol";
 import { createTauriBridge } from "./tauri";
@@ -37,7 +40,24 @@ export interface Bridge {
   writeContextFile(name: string, content: string): Promise<void>;
   reorderContextFiles(order: string[]): Promise<ContextStatus>;
   getArchGraph(): Promise<ArchGraph>;
-  termOpen(label: string, command: string): Promise<ProcessInfo>;
+  termOpen(label: string, command: string, profileId?: string): Promise<ProcessInfo>;
+  listShellProfiles(): Promise<ShellProfile[]>;
+  fsCreateFile(path: string): Promise<void>;
+  fsCreateDir(path: string): Promise<void>;
+  fsRename(from: string, to: string): Promise<void>;
+  fsDelete(path: string, permanent?: boolean): Promise<void>;
+  fsCopy(from: string, to: string): Promise<void>;
+  fsWriteFile(path: string, content: string, expectedHash?: string): Promise<string>;
+  fsReveal(path: string): Promise<void>;
+  searchFiles(query: string, limit?: number): Promise<SearchFilesResult>;
+  searchText(args: {
+    pattern: string;
+    regex?: boolean;
+    caseSensitive?: boolean;
+    include?: string;
+    exclude?: string;
+    limit?: number;
+  }): Promise<SearchTextResult>;
   termInput(processId: string, data: string): Promise<void>;
   termResize(processId: string, cols: number, rows: number): Promise<void>;
   termClose(processId: string): Promise<void>;

@@ -24,7 +24,10 @@ fn api_key_never_written_to_settings_file() {
     assert!(json.get("apiKey").is_none());
     assert!(!body.contains(FAKE_KEY));
     for provider in json["providers"].as_array().unwrap() {
-        assert_eq!(provider.get("apiKeySet").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(
+            provider.get("apiKeySet").and_then(|v| v.as_bool()),
+            Some(false)
+        );
     }
 }
 

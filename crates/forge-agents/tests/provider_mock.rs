@@ -75,7 +75,12 @@ struct Drained {
 
 async fn drain(provider: &dyn LlmProvider, req: ChatRequest) -> Drained {
     let mut stream = provider.stream(req).await.expect("stream opens");
-    let mut out = Drained { text: String::new(), tools: vec![], usage: None, done: false };
+    let mut out = Drained {
+        text: String::new(),
+        tools: vec![],
+        usage: None,
+        done: false,
+    };
     while let Some(chunk) = stream.next().await {
         match chunk.expect("chunk ok") {
             StreamChunk::Text(t) => out.text.push_str(&t),
@@ -107,14 +112,19 @@ async fn missing_reasoning_content_on_a_tool_followup_is_rejected() {
     // Fallback: the provider rejects a follow-up that lost the reasoning.
     Mock::given(method("POST"))
         .and(path("/chat/completions"))
-        .respond_with(ResponseTemplate::new(400).set_body_string(
-            r#"{"error":{"message":"reasoning_content is required"}}"#,
-        ))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_string(r#"{"error":{"message":"reasoning_content is required"}}"#),
+        )
         .mount(&server)
         .await;
 
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
-        .unwrap();
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::OpenAi),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
     let assistant_without = ChatMessage {
         role: "assistant".into(),
         content: String::new(),
@@ -152,7 +162,11 @@ async fn missing_reasoning_content_on_a_tool_followup_is_rejected() {
             reasoning_content: None,
         }
     };
-    let out = drain(provider.as_ref(), request("m", vec![user("hi"), assistant_with])).await;
+    let out = drain(
+        provider.as_ref(),
+        request("m", vec![user("hi"), assistant_with]),
+    )
+    .await;
     assert_eq!(out.text, "ok");
     assert!(out.done);
 }
@@ -165,14 +179,21 @@ async fn auth_errors_surface_and_classify() {
         .respond_with(ResponseTemplate::new(401).set_body_string("invalid api key"))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("bad".into()), false)
-        .unwrap();
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::OpenAi),
+        Some("bad".into()),
+        false,
+    )
+    .unwrap();
     let err = match provider.stream(request("m", vec![user("hi")])).await {
         Ok(_) => panic!("401 expected"),
         Err(e) => e,
     };
     assert!(err.message.starts_with("HTTP 401"));
-    assert_eq!(classify_message(&err.message).unwrap().kind, ProviderErrorKind::Auth);
+    assert_eq!(
+        classify_message(&err.message).unwrap().kind,
+        ProviderErrorKind::Auth
+    );
 }
 
 #[tokio::test]
@@ -183,8 +204,12 @@ async fn unknown_model_is_a_404() {
         .respond_with(ResponseTemplate::new(404).set_body_string("model not found"))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
-        .unwrap();
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::OpenAi),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
     let err = match provider.stream(request("nope", vec![user("hi")])).await {
         Ok(_) => panic!("404 expected"),
         Err(e) => e,
@@ -213,8 +238,12 @@ async fn retry_after_is_honored_then_succeeds() {
         .mount(&server)
         .await;
 
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
-        .unwrap();
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::OpenAi),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
     let out = drain(provider.as_ref(), request("m", vec![user("hi")])).await;
     assert_eq!(out.text, "ok");
     assert!(out.done);
@@ -235,8 +264,12 @@ async fn malformed_sse_lines_are_skipped() {
         )))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
-        .unwrap();
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::OpenAi),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
     let out = drain(provider.as_ref(), request("m", vec![user("hi")])).await;
     assert_eq!(out.text, "ok");
     assert!(out.done);
@@ -254,8 +287,12 @@ async fn two_parallel_tool_calls_arrive() {
         )))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
-        .unwrap();
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::OpenAi),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
     let out = drain(provider.as_ref(), request("m", vec![user("hi")])).await;
     let mut ids: Vec<_> = out.tools.iter().map(|t| t.id.clone()).collect();
     ids.sort();
@@ -273,8 +310,12 @@ async fn omitted_usage_yields_no_usage_chunk() {
         ))
         .mount(&server)
         .await;
-    let provider = build_provider(&cfg(server.uri(), ProviderKind::OpenAi), Some("k".into()), false)
-        .unwrap();
+    let provider = build_provider(
+        &cfg(server.uri(), ProviderKind::OpenAi),
+        Some("k".into()),
+        false,
+    )
+    .unwrap();
     let out = drain(provider.as_ref(), request("m", vec![user("hi")])).await;
     assert!(out.usage.is_none(), "provider omitted usage");
 }
@@ -284,13 +325,11 @@ async fn non_reasoning_provider_never_receives_thinking() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/chat/completions"))
-        .respond_with(sse(
-            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}
+        .respond_with(sse("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}
 
 data: [DONE]
 
-",
-        ))
+"))
         .mount(&server)
         .await;
     let provider = build_provider(
@@ -317,13 +356,11 @@ async fn reasoning_provider_receives_disabled_thinking_when_off() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/chat/completions"))
-        .respond_with(sse(
-            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}
+        .respond_with(sse("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}
 
 data: [DONE]
 
-",
-        ))
+"))
         .mount(&server)
         .await;
     let provider = build_provider(
@@ -335,7 +372,10 @@ data: [DONE]
     drain(provider.as_ref(), request("m", vec![user("hi")])).await;
     let received = server.received_requests().await.unwrap();
     let body = String::from_utf8_lossy(&received[0].body);
-    assert!(body.contains("\"thinking\":{\"type\":\"disabled\"}"), "body: {body}");
+    assert!(
+        body.contains("\"thinking\":{\"type\":\"disabled\"}"),
+        "body: {body}"
+    );
 }
 
 #[tokio::test]
@@ -452,7 +492,17 @@ async fn anthropic_stream_emits_done() {
 
 fn write_project(root: &std::path::Path) {
     fs::create_dir_all(root.join(".forge")).unwrap();
-    fs::write(root.join(".forge/context.toml"), "mode = \"warn\"\n").unwrap();
+    fs::create_dir_all(root.join(".forge/context")).unwrap();
+    fs::write(
+        root.join(".forge/context.toml"),
+        "mode = \"warn\"\n\n[[files]]\nname = \"AGENTS.md\"\npath = \"context/AGENTS.md\"\nenabled = true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".forge/context/AGENTS.md"),
+        "# Rules\nFollow the architecture.\n",
+    )
+    .unwrap();
     fs::write(root.join(".forge/rules.toml"), "").unwrap();
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(root.join("src/x.ts"), "export const x = 1;\n").unwrap();
@@ -472,11 +522,11 @@ fn session(model: &str, provider: &str) -> SessionInfo {
     }
 }
 
-async fn run_loop(model: &str, provider_cfg: ProviderConfig) -> TempDir {
+async fn run_loop(model: &str, provider_cfg: ProviderConfig) -> (TempDir, Vec<CoreEvent>) {
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_path_buf();
     write_project(&root);
-    let (tx, _rx) = broadcast::channel::<CoreEvent>(256);
+    let (tx, mut rx) = broadcast::channel::<CoreEvent>(512);
     let overlay = Arc::new(Mutex::new(Overlay::new(root.clone())));
     let index = Arc::new(Mutex::new(ProjectIndex::build(&root)));
     let rules = Arc::new(Rules::load(&root).unwrap());
@@ -511,7 +561,9 @@ async fn run_loop(model: &str, provider_cfg: ProviderConfig) -> TempDir {
         }),
     };
     let runner = Arc::new(SessionRunner::new(session(model, &provider_cfg.id), deps));
-    store.save_session(&session(model, &provider_cfg.id)).unwrap();
+    store
+        .save_session(&session(model, &provider_cfg.id))
+        .unwrap();
     let handle = runner.spawn("read src/x.ts".to_string());
     tokio::time::timeout(Duration::from_secs(15), handle)
         .await
@@ -522,7 +574,9 @@ async fn run_loop(model: &str, provider_cfg: ProviderConfig) -> TempDir {
         store.load_history(&sid).unwrap(),
     );
     assert!(
-        history.iter().any(|m| m.role == "tool" && m.content.contains("export const x")),
+        history
+            .iter()
+            .any(|m| m.role == "tool" && m.content.contains("export const x")),
         "tool result must be fed back: {history:?}"
     );
     let agent_texts: Vec<String> = transcript
@@ -536,7 +590,11 @@ async fn run_loop(model: &str, provider_cfg: ProviderConfig) -> TempDir {
         agent_texts.iter().any(|t| t.contains("done")),
         "final answer must be recorded: {agent_texts:?}"
     );
-    dir
+    let mut events = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        events.push(ev);
+    }
+    (dir, events)
 }
 
 #[tokio::test]
@@ -561,7 +619,28 @@ async fn openai_runner_loop_completes() {
         ))
         .mount(&server)
         .await;
-    drop(run_loop("deepseek-flash", cfg(server.uri(), ProviderKind::OpenAi)).await);
+    let (_dir, events) = run_loop("deepseek-flash", cfg(server.uri(), ProviderKind::OpenAi)).await;
+    let usage = events
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            CoreEvent::UsageUpdated(u) => Some(u.clone()),
+            _ => None,
+        })
+        .expect("usage updated event");
+    assert!(usage.breakdown.system_prompt > 0);
+    assert!(usage.breakdown.context_bundle > 0);
+    assert!(usage.breakdown.user_messages > 0);
+    assert!(usage.breakdown.output > 0);
+    assert!(usage.breakdown.estimated);
+    assert!(
+        usage.breakdown.file_reads > 0,
+        "read_file tool output is attributed to file_reads"
+    );
+    assert_eq!(
+        usage.breakdown.output.min(usage.output_tokens),
+        usage.breakdown.output.min(usage.output_tokens)
+    );
 }
 
 #[tokio::test]

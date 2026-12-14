@@ -228,6 +228,12 @@ interface EditorSettings {
   wordWrap: boolean;
   defaultView: "edit" | "changes";
 }
+interface ShellProfile { id: string; name: string; path: string; args: string[] }
+interface SearchFile { path: string; staged: boolean }
+interface SearchFilesResult { files: SearchFile[]; truncated: boolean }
+interface TextMatch { path: string; line: number; column: number; text: string; staged: boolean }
+interface SearchTextResult { matches: TextMatch[]; truncated: boolean }
+interface TerminalSettings { defaultProfile: string }
 interface Settings {
   provider: string; // default provider id
   providers: ProviderConfig[];
@@ -239,6 +245,7 @@ interface Settings {
   approveShellCommands: boolean;
   protectedPaths: string[];
   editor: EditorSettings;
+  terminal: TerminalSettings;
   theme: "materialDark";
 }
 
@@ -253,6 +260,7 @@ interface Snapshot {
   processes: ProcessInfo[];
   errors: ErrorItem[];
   usage: UsageInfo;
+  usageBreakdown: UsageBreakdown;
   context: ContextStatus;
   settings: Settings;
   arch: ArchGraph;
@@ -283,7 +291,17 @@ with camelCase keys. All commands return `Result<T, ForgeError>`.
 | writeContextFile | { name, content } | void |
 | reorderContextFiles | { order: string[] } | ContextStatus |
 | getArchGraph | — | ArchGraph |
-| termOpen | { label, command } | ProcessInfo |
+| termOpen | { label, command, profileId? } | ProcessInfo |
+| listShellProfiles | — | ShellProfile[] |
+| fsCreateFile | { path } | void |
+| fsCreateDir | { path } | void |
+| fsRename | { from, to } | void |
+| fsDelete | { path, permanent? } | void |
+| fsCopy | { from, to } | void |
+| fsWriteFile | { path, content, expectedHash? } | string (new hash) |
+| fsReveal | { path } | void |
+| searchFiles | { query, limit? } | SearchFilesResult |
+| searchText | { pattern, regex, caseSensitive, include?, exclude?, limit? } | SearchTextResult |
 | termInput | { processId, data } | void |
 | termResize | { processId, cols, rows } | void |
 | termClose | { processId } | void |

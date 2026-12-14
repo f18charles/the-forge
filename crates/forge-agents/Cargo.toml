@@ -19,6 +19,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 rusqlite = { version = "0.31", features = ["bundled"] }
 ignore = "0.4"
+similar = { workspace = true }
 globset = "0.4"
 regex = "1"
 uuid = { workspace = true }

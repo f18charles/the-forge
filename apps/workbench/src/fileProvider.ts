@@ -4,6 +4,7 @@
 import * as vscode from "vscode";
 import {
   FileSystemProviderCapabilities,
+  FileChangeType,
   FileSystemProviderError,
   FileSystemProviderErrorCode,
   FileType,
@@ -15,9 +16,15 @@ import {
 import type { IDisposable } from "@codingame/monaco-vscode-api/vscode/vs/base/common/lifecycle";
 import { Emitter } from "@codingame/monaco-vscode-api/vscode/vs/base/common/event";
 import {
+  fsCopy,
+  fsCreateDir,
+  fsDelete,
   fsReadDir,
   fsReadFile,
+  fsRename,
   fsStat,
+  fsWriteFile,
+  formatError,
   getStagedContent,
   listStaged,
   updatePendingFile,
@@ -43,11 +50,14 @@ function notFound(path: string): FileSystemProviderError {
   );
 }
 
-/** Implements VSCode's internal read-write provider interface, read-only. */
-export class ReadOnlyFileSystemProvider
+/** Writable `file:` provider for user actions (spec 13 W3). */
+export class WritableFileSystemProvider
   implements IFileSystemProviderWithFileReadWriteCapability
 {
-  readonly capabilities = FileSystemProviderCapabilities.FileReadWrite;
+  readonly capabilities =
+    FileSystemProviderCapabilities.FileReadWrite |
+    FileSystemProviderCapabilities.FileFolderCopy;
+  private readonly openHashes = new Map<string, string>();
   readonly onDidChangeCapabilities = new Emitter<void>().event;
   private readonly changes = new Emitter<readonly IFileChange[]>();
   readonly onDidChangeFile = this.changes.event;
@@ -74,11 +84,10 @@ export class ReadOnlyFileSystemProvider
     }
   }
 
-  async mkdir(): Promise<void> {
-    throw FileSystemProviderError.create(
-      "read-only spike provider",
-      FileSystemProviderErrorCode.NoPermissions,
-    );
+  async mkdir(resource: { path: string }): Promise<void> {
+    const rel = toRelative(resource, this.root);
+    await fsCreateDir(rel);
+    this.changes.fire([{ type: FileChangeType.ADDED, resource: resource as never }]);
   }
 
   async readdir(resource: { path: string }): Promise<[string, FileType][]> {
@@ -94,33 +103,92 @@ export class ReadOnlyFileSystemProvider
     this.openCount += 1;
     const rel = toRelative(resource, this.root);
     try {
-      return encoder.encode(await fsReadFile(rel));
-    } catch {
+      const file = await fsReadFile(rel);
+      this.openHashes.set(rel, file.hash);
+      return encoder.encode(file.content);
+    } catch (e) {
+      const msg = formatError(e);
+      if (msg.includes("Architecture tab")) {
+        throw FileSystemProviderError.create(msg, FileSystemProviderErrorCode.NoPermissions);
+      }
       throw notFound(rel);
     }
   }
 
-  async writeFile(): Promise<void> {
-    throw FileSystemProviderError.create(
-      "the spike file provider is read-only; writes go through the overlay",
-      FileSystemProviderErrorCode.NoPermissions,
-    );
+  async writeFile(resource: { path: string }, content: Uint8Array): Promise<void> {
+    const rel = toRelative(resource, this.root);
+    const expected = this.openHashes.get(rel);
+    try {
+      const hash = await fsWriteFile(rel, decoder.decode(content), expected);
+      this.openHashes.set(rel, hash);
+      this.changes.fire([{ type: FileChangeType.UPDATED, resource: resource as never }]);
+    } catch (e) {
+      const msg = formatError(e);
+      if (msg.includes("hashMismatch")) {
+        await vscode.window.showErrorMessage(
+          `Save conflict for ${rel}: ${msg}. Reopen the file to review the disk version.`,
+        );
+      }
+      throw FileSystemProviderError.create(msg, FileSystemProviderErrorCode.Unknown);
+    }
   }
 
-  async delete(): Promise<void> {
-    throw FileSystemProviderError.create(
-      "read-only spike provider",
-      FileSystemProviderErrorCode.NoPermissions,
-    );
+  async delete(resource: { path: string }): Promise<void> {
+    const rel = toRelative(resource, this.root);
+    try {
+      await fsDelete(rel, false);
+    } catch (e) {
+      const msg = formatError(e);
+      if (!msg.includes("confirm permanent delete")) {
+        throw FileSystemProviderError.create(msg, FileSystemProviderErrorCode.Unknown);
+      }
+      const answer = await vscode.window.showWarningMessage(
+        `Move to trash failed for ${rel}. Delete permanently?`,
+        { modal: true },
+        "Delete permanently",
+      );
+      if (answer !== "Delete permanently") {
+        throw FileSystemProviderError.create("delete cancelled", FileSystemProviderErrorCode.NoPermissions);
+      }
+      await fsDelete(rel, true);
+    }
+    this.openHashes.delete(rel);
+    this.changes.fire([{ type: FileChangeType.DELETED, resource: resource as never }]);
   }
 
-  async rename(): Promise<void> {
-    throw FileSystemProviderError.create(
-      "read-only spike provider",
-      FileSystemProviderErrorCode.NoPermissions,
-    );
+  async rename(from: { path: string }, to: { path: string }): Promise<void> {
+    const relFrom = toRelative(from, this.root);
+    const relTo = toRelative(to, this.root);
+    await fsRename(relFrom, relTo);
+    const hash = this.openHashes.get(relFrom);
+    if (hash) {
+      this.openHashes.delete(relFrom);
+      this.openHashes.set(relTo, hash);
+    }
+    this.changes.fire([
+      { type: FileChangeType.DELETED, resource: from as never },
+      { type: FileChangeType.ADDED, resource: to as never },
+    ]);
+  }
+
+  async copy(from: { path: string }, to: { path: string }): Promise<void> {
+    await fsCopy(toRelative(from, this.root), toRelative(to, this.root));
+    this.changes.fire([{ type: FileChangeType.ADDED, resource: to as never }]);
+  }
+
+  /** Called when the core watcher reports external changes. */
+  notifyChanged(paths: string[]): void {
+    const changes = paths
+      .map((p) => ({
+        type: FileChangeType.UPDATED,
+        resource: { path: `${this.root.replace(/\/+$/, "")}/${p}` } as never,
+      }));
+    if (changes.length > 0) this.changes.fire(changes);
+    for (const p of paths) this.openHashes.delete(p);
   }
 }
+
+export { WritableFileSystemProvider as ReadOnlyFileSystemProvider };
 
 export class StagedFileSystemProvider implements vscode.FileSystemProvider {
   private readonly changes = new vscode.EventEmitter<vscode.FileChangeEvent[]>();

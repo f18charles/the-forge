@@ -40,12 +40,30 @@ fn install_templates(root: &Path) -> ForgeResult<()> {
     std::fs::create_dir_all(forge_dir.join("context"))
         .map_err(|e| ForgeError::io(format!("mkdir .forge: {e}")))?;
     let files: &[(&str, &str)] = &[
-        ("context.toml", include_str!("../../../templates/forge-project/.forge/context.toml")),
-        ("rules.toml", include_str!("../../../templates/forge-project/.forge/rules.toml")),
-        ("context/AGENTS.md", include_str!("../../../templates/forge-project/.forge/context/AGENTS.md")),
-        ("context/skills.md", include_str!("../../../templates/forge-project/.forge/context/skills.md")),
-        ("context/ARCHITECTURE.md", include_str!("../../../templates/forge-project/.forge/context/ARCHITECTURE.md")),
-        ("context/conventions.md", include_str!("../../../templates/forge-project/.forge/context/conventions.md")),
+        (
+            "context.toml",
+            include_str!("../../../templates/forge-project/.forge/context.toml"),
+        ),
+        (
+            "rules.toml",
+            include_str!("../../../templates/forge-project/.forge/rules.toml"),
+        ),
+        (
+            "context/AGENTS.md",
+            include_str!("../../../templates/forge-project/.forge/context/AGENTS.md"),
+        ),
+        (
+            "context/skills.md",
+            include_str!("../../../templates/forge-project/.forge/context/skills.md"),
+        ),
+        (
+            "context/ARCHITECTURE.md",
+            include_str!("../../../templates/forge-project/.forge/context/ARCHITECTURE.md"),
+        ),
+        (
+            "context/conventions.md",
+            include_str!("../../../templates/forge-project/.forge/context/conventions.md"),
+        ),
     ];
     for (rel, content) in files {
         let dst = forge_dir.join(rel);
@@ -71,7 +89,6 @@ fn ensure_gitignore(root: &Path) -> ForgeResult<()> {
             body.push('\n');
         }
     }
-    std::fs::write(&p, body)
-        .map_err(|e| ForgeError::io(format!("write .gitignore: {e}")))?;
+    std::fs::write(&p, body).map_err(|e| ForgeError::io(format!("write .gitignore: {e}")))?;
     Ok(())
 }

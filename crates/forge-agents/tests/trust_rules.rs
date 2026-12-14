@@ -9,9 +9,7 @@ use forge_audit::AuditLog;
 use forge_context::ContextGate;
 use forge_index::{ProjectIndex, Rules};
 use forge_overlay::Overlay;
-use forge_protocol::{
-    ConflictDecision, CoreEvent, Role, SessionInfo, SessionState,
-};
+use forge_protocol::{ConflictDecision, CoreEvent, Role, SessionInfo, SessionState};
 use forge_term::TermManager;
 use futures::stream::BoxStream;
 use std::fs;
@@ -151,7 +149,8 @@ async fn architecture_violation_suspends_until_resolved() {
     let calls = Arc::new(AtomicUsize::new(0));
     let tx_slot: Arc<Mutex<Option<oneshot::Sender<ConflictDecisionPayload>>>> =
         Arc::new(Mutex::new(None));
-    let (deps, mut rx, overlay, _store) = build_deps(dir.path(), calls.clone(), tx_slot.clone()).await;
+    let (deps, mut rx, overlay, _store) =
+        build_deps(dir.path(), calls.clone(), tx_slot.clone()).await;
     let runner = Arc::new(SessionRunner::new(session(), deps));
     let handle = runner.spawn("add a route".to_string());
 
@@ -167,7 +166,11 @@ async fn architecture_violation_suspends_until_resolved() {
     })
     .await;
     waiting.expect("runner must suspend on the conflict");
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "provider must not be called again while suspended");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "provider must not be called again while suspended"
+    );
 
     // The staged file must exist in the overlay and never on disk.
     assert!(!dir.path().join("src/api/routes.ts").exists());
@@ -212,7 +215,8 @@ async fn discuss_keeps_the_run_suspended() {
     let calls = Arc::new(AtomicUsize::new(0));
     let tx_slot: Arc<Mutex<Option<oneshot::Sender<ConflictDecisionPayload>>>> =
         Arc::new(Mutex::new(None));
-    let (deps, mut rx, overlay, _store) = build_deps(dir.path(), calls.clone(), tx_slot.clone()).await;
+    let (deps, mut rx, overlay, _store) =
+        build_deps(dir.path(), calls.clone(), tx_slot.clone()).await;
     let runner = Arc::new(SessionRunner::new(session(), deps));
     let handle = runner.spawn("add a route".to_string());
 
@@ -253,7 +257,11 @@ async fn discuss_keeps_the_run_suspended() {
     .ok()
     .flatten();
     assert_eq!(last, Some(SessionState::WaitingForUser));
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "discuss must not resume the loop");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "discuss must not resume the loop"
+    );
     assert_eq!(overlay.lock().unwrap().pending_count(), 1);
 }
 
@@ -264,7 +272,8 @@ async fn keep_rejects_the_staged_file() {
     let calls = Arc::new(AtomicUsize::new(0));
     let tx_slot: Arc<Mutex<Option<oneshot::Sender<ConflictDecisionPayload>>>> =
         Arc::new(Mutex::new(None));
-    let (deps, mut rx, overlay, _store) = build_deps(dir.path(), calls.clone(), tx_slot.clone()).await;
+    let (deps, mut rx, overlay, _store) =
+        build_deps(dir.path(), calls.clone(), tx_slot.clone()).await;
     let runner = Arc::new(SessionRunner::new(session(), deps));
     let handle = runner.spawn("add a route".to_string());
 
@@ -312,7 +321,8 @@ async fn stop_cancels_a_suspended_run() {
     let calls = Arc::new(AtomicUsize::new(0));
     let tx_slot: Arc<Mutex<Option<oneshot::Sender<ConflictDecisionPayload>>>> =
         Arc::new(Mutex::new(None));
-    let (deps, mut rx, overlay, _store) = build_deps(dir.path(), calls.clone(), tx_slot.clone()).await;
+    let (deps, mut rx, overlay, _store) =
+        build_deps(dir.path(), calls.clone(), tx_slot.clone()).await;
     let runner = Arc::new(SessionRunner::new(session(), deps));
     let handle = runner.clone().spawn("add a route".to_string());
 
@@ -332,12 +342,23 @@ async fn stop_cancels_a_suspended_run() {
     runner.cancel();
     handle.await.unwrap();
 
-    assert_eq!(overlay.lock().unwrap().pending_count(), 0, "offending file must be rejected");
+    assert_eq!(
+        overlay.lock().unwrap().pending_count(),
+        0,
+        "offending file must be rejected"
+    );
     assert!(!dir.path().join("src/api/routes.ts").exists());
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "no provider call after stop");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "no provider call after stop"
+    );
 
     let log = std::fs::read_to_string(dir.path().join(".forge/audit.log")).unwrap();
-    assert!(log.contains("\"reason\":\"stopped\""), "audit must record the stop");
+    assert!(
+        log.contains("\"reason\":\"stopped\""),
+        "audit must record the stop"
+    );
     assert!(log.contains("conflictResolved"));
 }
 
@@ -391,7 +412,10 @@ impl LlmProvider for RunCommandProvider {
                 Ok(StreamChunk::Done),
             ]
         } else {
-            vec![Ok(StreamChunk::Text("done".to_string())), Ok(StreamChunk::Done)]
+            vec![
+                Ok(StreamChunk::Text("done".to_string())),
+                Ok(StreamChunk::Done),
+            ]
         };
         Ok(Box::pin(futures::stream::iter(chunks)))
     }
@@ -416,7 +440,10 @@ async fn run_shell_flow(
         command: "echo forge",
     });
     let runner = Arc::new(SessionRunner::new(
-        SessionInfo { id: format!("sess-{tag}"), ..session() },
+        SessionInfo {
+            id: format!("sess-{tag}"),
+            ..session()
+        },
         deps,
     ));
     let handle = runner.clone().spawn("run it".to_string());
@@ -461,9 +488,7 @@ async fn approving_a_shell_command_runs_it() {
     let (dir, store, _calls) = run_shell_flow(1, ConflictDecision::Approve, "approve").await;
     let history = store.load_history("sess-approve").unwrap();
     let tool_msgs: Vec<_> = history.iter().filter(|m| m.role == "tool").collect();
-    assert!(tool_msgs
-        .iter()
-        .any(|m| m.content.contains("forge")));
+    assert!(tool_msgs.iter().any(|m| m.content.contains("forge")));
     let log = std::fs::read_to_string(dir.path().join(".forge/audit.log")).unwrap();
     assert!(log.contains("commandApproved"));
 }

@@ -8,7 +8,7 @@ use forge_context::ContextGate;
 use forge_protocol::{
     Conflict, ConflictDecision, ConflictStatus, CoreEvent, ErrorItem, ErrorSource, ForgeError,
     PendingFile, Role, SessionInfo, SessionState, TranscriptAppended, TranscriptItem,
-    UsageInfo,
+    UsageBreakdown, UsageInfo,
 };
 use futures::StreamExt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,7 +33,8 @@ pub struct RunnerDeps {
     pub store: Arc<Store>,
     pub bus: broadcast::Sender<CoreEvent>,
     pub budget: Arc<Mutex<Budget>>,
-    pub conflict_rx_factory: Arc<dyn Fn(String) -> oneshot::Receiver<ConflictDecisionPayload> + Send + Sync>,
+    pub conflict_rx_factory:
+        Arc<dyn Fn(String) -> oneshot::Receiver<ConflictDecisionPayload> + Send + Sync>,
 }
 
 pub struct SessionRunner {
@@ -54,7 +55,10 @@ impl SessionRunner {
     }
 
     pub fn session_id(&self) -> String {
-        self.session.lock().map(|s| s.id.clone()).unwrap_or_default()
+        self.session
+            .lock()
+            .map(|s| s.id.clone())
+            .unwrap_or_default()
     }
 
     pub fn cancel(&self) {
@@ -77,10 +81,13 @@ impl SessionRunner {
     fn append_item(&self, item: TranscriptItem) {
         let sid = self.session_id();
         let _ = self.deps.store.append_transcript(&sid, &item);
-        let _ = self.deps.bus.send(CoreEvent::TranscriptAppended(TranscriptAppended {
-            session_id: sid,
-            item,
-        }));
+        let _ = self
+            .deps
+            .bus
+            .send(CoreEvent::TranscriptAppended(TranscriptAppended {
+                session_id: sid,
+                item,
+            }));
     }
 
     fn emit_error(&self, message: String) {
@@ -176,6 +183,21 @@ impl SessionRunner {
         let reasoning_level = self.deps.tool_deps.settings.reasoning.for_role(&role);
         self.deps.store.append_history(&sid, &user_msg)?;
 
+        let tokens = |text: &str| (text.chars().count() / 4) as u64;
+        let empty_bundle = forge_context::ContextBundle {
+            text: String::new(),
+            files: Vec::new(),
+            tokens: 0,
+            warnings: Vec::new(),
+        };
+        let mut breakdown = UsageBreakdown {
+            system_prompt: tokens(&system_prompt(role.clone(), &empty_bundle)),
+            context_bundle: bundle.tokens as u64,
+            estimated: true,
+            ..UsageBreakdown::default()
+        };
+        breakdown.user_messages += tokens(&user_text);
+
         // 4. Loop.
         let mut staged_this_run: Vec<String> = Vec::new();
         let mut final_text = String::new();
@@ -185,16 +207,32 @@ impl SessionRunner {
                 self.set_state(SessionState::Idle, "cancelled", 1.0);
                 return Ok(());
             }
-            self.set_state(SessionState::Running, &format!("step {}", step + 1), (step as f64) / 40.0);
+            self.set_state(
+                SessionState::Running,
+                &format!("step {}", step + 1),
+                (step as f64) / 40.0,
+            );
 
             let mut msgs: Vec<ChatMessage> = Vec::with_capacity(history.len() + 2);
             msgs.push(sys.clone());
             msgs.extend(history.clone());
             msgs.push(user_msg.clone());
             let input_chars: usize = msgs.iter().map(|m| m.content.chars().count()).sum();
+            breakdown.history += tokens(
+                &history
+                    .iter()
+                    .map(|m| m.content.clone())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+            breakdown.user_messages += tokens(&user_text);
 
             let req = ChatRequest {
-                model: self.session.lock().map(|s| s.model.clone()).unwrap_or_default(),
+                model: self
+                    .session
+                    .lock()
+                    .map(|s| s.model.clone())
+                    .unwrap_or_default(),
                 messages: msgs,
                 tools: specs.clone(),
                 max_tokens: 8192,
@@ -234,7 +272,11 @@ impl SessionRunner {
                     }
                     StreamChunk::Reasoning(t) => reasoning_text.push_str(&t),
                     StreamChunk::ToolCall(tc) => tool_calls.push(tc),
-                    StreamChunk::Usage { input, cache_hit, output } => {
+                    StreamChunk::Usage {
+                        input,
+                        cache_hit,
+                        output,
+                    } => {
                         if let Ok(mut b) = self.deps.budget.lock() {
                             let model = self
                                 .session
@@ -248,20 +290,24 @@ impl SessionRunner {
                 }
             }
             if !pending_emit.is_empty() {
-                let _ = self.deps.bus.send(CoreEvent::StreamDelta(forge_protocol::StreamDelta {
-                    session_id: sid.clone(),
-                    item_id: agent_item_id.clone(),
-                    text: pending_emit,
-                }));
+                let _ = self
+                    .deps
+                    .bus
+                    .send(CoreEvent::StreamDelta(forge_protocol::StreamDelta {
+                        session_id: sid.clone(),
+                        item_id: agent_item_id.clone(),
+                        text: pending_emit,
+                    }));
             }
             if self.cancelled.load(Ordering::Relaxed) {
                 self.set_state(SessionState::Idle, "cancelled", 1.0);
                 return Ok(());
             }
+            breakdown.output += tokens(&agent_text);
+            breakdown.reasoning += tokens(&reasoning_text);
             if usage.is_none() {
                 // Provider omitted usage: estimate from text length.
-                let output_chars =
-                    agent_text.chars().count() + reasoning_text.chars().count();
+                let output_chars = agent_text.chars().count() + reasoning_text.chars().count();
                 if let Ok(mut b) = self.deps.budget.lock() {
                     let model = self
                         .session
@@ -275,7 +321,11 @@ impl SessionRunner {
                     ));
                 }
             }
-            if let Some(u) = usage.clone() {
+            if let Some(mut u) = usage.clone() {
+                u.breakdown = breakdown.clone();
+                if let Ok(mut b) = self.deps.budget.lock() {
+                    b.set_breakdown(breakdown.clone());
+                }
                 let _ = self.deps.bus.send(CoreEvent::UsageUpdated(u));
             }
             if let Some(u) = usage {
@@ -384,6 +434,11 @@ impl SessionRunner {
                     ts: now_ms(),
                 });
 
+                if tc.name == "read_file" {
+                    breakdown.file_reads += tokens(&content);
+                } else {
+                    breakdown.tool_outputs += tokens(&content);
+                }
                 let tool_msg = ChatMessage {
                     role: "tool".into(),
                     content,
@@ -462,7 +517,10 @@ impl SessionRunner {
         }
         let cid = conflict.id.clone();
         let rx = (self.deps.conflict_rx_factory)(cid.clone());
-        let _ = self.deps.bus.send(CoreEvent::ConflictRaised(conflict.clone()));
+        let _ = self
+            .deps
+            .bus
+            .send(CoreEvent::ConflictRaised(conflict.clone()));
         self.append_item(TranscriptItem::ConflictRaised {
             id: Uuid::new_v4().to_string(),
             conflict_id: cid.clone(),
@@ -517,6 +575,25 @@ impl SessionRunner {
             );
         }
 
+        if conflict.rule == "projectRulesChanged" {
+            let content = match payload.decision {
+                ConflictDecision::Approve => {
+                    "user acknowledged the attempted rule change; project rules were restored"
+                        .to_string()
+                }
+                ConflictDecision::Keep => "project rules kept; changes stayed reverted".to_string(),
+                ConflictDecision::Discuss => {
+                    self.set_state(SessionState::WaitingForUser, "discussing", 0.5);
+                    return Ok(Some((
+                        "user wants to discuss the attempted rule change; nothing proceeds until they reply".to_string(),
+                        true,
+                    )));
+                }
+            };
+            self.set_state(SessionState::Running, "resuming", 0.6);
+            return Ok(Some((content, false)));
+        }
+
         let content = match payload.decision {
             ConflictDecision::Approve => {
                 if conflict.rule_source == "shell" {
@@ -532,20 +609,41 @@ impl SessionRunner {
                             serde_json::json!({"command": cmd}),
                         );
                     }
+                    let before = crate::rules_guard::snapshot(&self.deps.root);
                     let result = self
                         .deps
                         .tool_deps
                         .term
                         .run_to_completion(&cmd, Duration::from_secs(120))
                         .await;
+                    let rules_conflict = {
+                        let mut audit = self.deps.tool_deps.audit.lock().ok();
+                        crate::rules_guard::guard_after_command(
+                            &self.deps.root,
+                            &before,
+                            audit.as_deref_mut(),
+                        )
+                    };
+                    if let Some(mut c) = rules_conflict {
+                        c.session_id = sid.to_string();
+                        let _ = self.deps.bus.send(CoreEvent::ConflictRaised(c.clone()));
+                        self.append_item(TranscriptItem::ConflictRaised {
+                            id: Uuid::new_v4().to_string(),
+                            conflict_id: c.id,
+                            ts: now_ms(),
+                        });
+                    }
                     match result {
                         Ok(r) => {
                             let code = r
                                 .exit_code
                                 .map(|c| c.to_string())
                                 .unwrap_or_else(|| "timeout".to_string());
-                            format!("exit {code}
-{}", r.output)
+                            format!(
+                                "exit {code}
+{}",
+                                r.output
+                            )
                         }
                         Err(e) => format!("error: {}", e.message),
                     }

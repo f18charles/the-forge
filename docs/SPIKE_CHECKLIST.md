@@ -44,7 +44,7 @@ pnpm --filter workbench test:ui                            # CI: bundled Chromiu
 - [ ] Installer: `pnpm --filter workbench build` → record `.deb`/AppImage size
       and build time.
 
-Limits: idle RAM ≤ 500 MB, cold start ≤ 4 s.
+The old idle RAM / cold-start limits were dropped by the spec 13 decision; measurements are recorded for reference only.
 
 ## Check 2 — terminal (not implemented yet — do not expect a terminal tab)
 

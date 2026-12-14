@@ -63,7 +63,11 @@ fn api_importing_handlers_is_fine() {
     let d = setup();
     fs::create_dir_all(d.path().join("src/handlers")).unwrap();
     fs::create_dir_all(d.path().join("src/api")).unwrap();
-    fs::write(d.path().join("src/handlers/orders.ts"), "export const x = 1;\n").unwrap();
+    fs::write(
+        d.path().join("src/handlers/orders.ts"),
+        "export const x = 1;\n",
+    )
+    .unwrap();
     let index = ProjectIndex::build(d.path());
     let rules = Rules::load(d.path()).unwrap();
     let staged = vec![(

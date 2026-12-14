@@ -7,7 +7,9 @@ use serde_json::json;
 pub fn spec() -> ToolSpec {
     ToolSpec {
         name: "search".to_string(),
-        description: "Regex search across project files. Returns up to 50 matches as path:line: text.".to_string(),
+        description:
+            "Regex search across project files. Returns up to 50 matches as path:line: text."
+                .to_string(),
         schema: json!({
             "type": "object",
             "properties": {
