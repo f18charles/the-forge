@@ -5,12 +5,19 @@ on:
     paths:
       - "apps/workbench/**"
       - "scripts/measure-*"
+      - "scripts/linux-evidence.sh"
+      - ".github/workflows/workbench-spike.yml"
+  pull_request:
+    paths:
+      - "apps/workbench/**"
+      - "scripts/measure-*"
+      - "scripts/linux-evidence.sh"
       - ".github/workflows/workbench-spike.yml"
   workflow_dispatch:
 
 jobs:
-  ubuntu-bundle:
-    runs-on: ubuntu-22.04
+  ubuntu-evidence:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,15 +30,70 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
-            librsvg2-dev patchelf libgtk-3-dev
+            librsvg2-dev patchelf libgtk-3-dev xvfb xdotool imagemagick dbus-x11
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
       - name: Install JS dependencies
-        run: pnpm install
-      - name: Build the Ubuntu bundle
-        run: pnpm --filter workbench tauri build
-      - uses: actions/upload-artifact@v4
+        run: pnpm install --frozen-lockfile
+      - name: Build the Ubuntu release bundle
+        run: |
+          mkdir -p artifacts/linux-evidence
+          start=$(date +%s)
+          pnpm --filter workbench tauri build --bundles deb,appimage
+          echo "build_seconds=$(( $(date +%s) - start ))" | tee artifacts/linux-evidence/build.txt
+          find . -path '*/release/bundle/*' -type f -printf '%s %p\n' |
+            tee -a artifacts/linux-evidence/build.txt
+      - name: Measure under Xvfb (WebKitGTK, PSS, 60 s idle)
+        env:
+          FORGE_WORKSPACE: ${{ github.workspace }}
+        run: |
+          BIN=$(find apps/workbench/src-tauri/target target -path '*/release/forge-workbench' -type f 2>/dev/null | head -1)
+          echo "FORGE_BIN=$BIN"
+          xvfb-run -a -s "-screen 0 1440x900x24" \
+            dbus-run-session -- bash -c "FORGE_BIN='$BIN' FORGE_WORKSPACE='$FORGE_WORKSPACE' bash scripts/linux-evidence.sh artifacts/linux-evidence"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-workbench-ubuntu-evidence
+          path: artifacts/linux-evidence/**
+          if-no-files-found: warn
+      - name: Upload bundles
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: forge-workbench-ubuntu
           path: |
             apps/workbench/src-tauri/target/release/bundle/deb/*.deb
             apps/workbench/src-tauri/target/release/bundle/appimage/*.AppImage
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+          if-no-files-found: warn
+
+  browser-evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium
+        run: pnpm --filter workbench exec playwright install --with-deps chromium
+      - name: Run browser-engine UI evidence
+        run: pnpm --filter workbench test:ui
+      - name: Upload screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-workbench-browser-evidence
+          path: |
+            docs/spike-screenshots/**
+            apps/workbench/test-results/**
+          if-no-files-found: warn

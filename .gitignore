@@ -23,3 +23,6 @@ Thumbs.db
 # Env
 .env
 .env.*
+# Playwright
+apps/workbench/test-results
+apps/workbench/playwright-report

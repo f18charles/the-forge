@@ -1,0 +1,23 @@
+{
+  "diffWorker": null,
+  "workerUrls": [
+    "webWorkerExtensionHostIframe.html",
+    "extensionHost.worker.js",
+    "extensionHostWorkerMain.js",
+    "extensionHostWorker.js",
+    "polyfillNestedWorker.js",
+    "extHost.worker.services.js",
+    "editor.worker.js",
+    "extHostExtensionService.js",
+    "extHostConsoleForwarder.js",
+    "editor.worker.start.js",
+    "webWorkerBootstrap.js",
+    "webWorker.js",
+    "worker.js",
+    "textMateTokenizationWorker.workerMain.js",
+    "textMateTokenizationWorker.worker.js",
+    "textMateWorkerTokenizer.js",
+    "textMateWorkerHost.js"
+  ],
+  "requests": 1165
+}

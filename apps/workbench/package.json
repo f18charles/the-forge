@@ -8,15 +8,17 @@
     "build:ui": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "dev": "tauri dev",
-    "build": "tauri build"
+    "build": "tauri build",
+    "test:ui": "playwright test",
+    "test:ui:chrome": "PLAYWRIGHT_CHANNEL=chrome playwright test"
   },
   "dependencies": {
     "@codingame/monaco-vscode-api": "41.0.0",
     "@codingame/monaco-vscode-configuration-service-override": "41.0.0",
     "@codingame/monaco-vscode-css-default-extension": "41.0.0",
     "@codingame/monaco-vscode-dialogs-service-override": "41.0.0",
-    "@codingame/monaco-vscode-extensions-service-override": "41.0.0",
     "@codingame/monaco-vscode-explorer-service-override": "41.0.0",
+    "@codingame/monaco-vscode-extensions-service-override": "41.0.0",
     "@codingame/monaco-vscode-files-service-override": "41.0.0",
     "@codingame/monaco-vscode-html-default-extension": "41.0.0",
     "@codingame/monaco-vscode-javascript-default-extension": "41.0.0",
@@ -48,6 +50,7 @@
   },
   "devDependencies": {
     "@codingame/esbuild-import-meta-url-plugin": "1.0.3",
+    "@playwright/test": "1.66.0",
     "@tauri-apps/cli": "^2.0.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
