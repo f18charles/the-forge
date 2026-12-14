@@ -1,6 +1,12 @@
 [
   "get_snapshot",
+  "read_context_file",
+  "list_shell_profiles",
+  "get_snapshot",
   "workspace_root",
+  "get_snapshot",
+  "read_context_file",
+  "list_shell_profiles",
   "get_snapshot",
   "plugin:window|is_decorated",
   "plugin:window|is_decorated",
@@ -51,12 +57,15 @@
   "plugin:event|listen",
   "plugin:event|listen",
   "plugin:event|listen",
+  "plugin:event|listen",
   "fs_stat",
   "fs_read_file",
   "fs_stat",
   "report_ready",
+  "get_snapshot",
   "fs_stat",
   "fs_read_dir",
   "fs_stat",
-  "fs_read_dir"
+  "fs_read_dir",
+  "get_snapshot"
 ]

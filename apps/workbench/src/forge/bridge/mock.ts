@@ -276,6 +276,7 @@ export function createMockBridge(): Bridge {
       return { matches: matches.slice(0, limit), truncated: matches.length > limit };
     },
     async termOpen(label: string, command: string, profileId?: string) {
+      void profileId;
       const p: ProcessInfo = {
         id: `p-${Date.now()}`,
         label,

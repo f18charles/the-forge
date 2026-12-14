@@ -71,9 +71,9 @@ test.describe.serial("Forge workbench shell (W1)", () => {
     await boot(page);
 
     // Frameless window controls render when isDecorated() is false.
-    await expect(page.getByRole("button", { name: "Minimize" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Maximize" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Close" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Minimize", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Maximize", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Close", exact: true })).toBeVisible();
 
     // File menu -> Open settings.
     await page.getByRole("button", { name: "File", exact: true }).click();
@@ -92,7 +92,7 @@ test.describe.serial("Forge workbench shell (W1)", () => {
     await page.keyboard.press("Escape");
 
     // Gear opens settings; status bar settings entry uses the same command.
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(page.getByText("Default provider")).toBeVisible();
     await page.locator("#wb-status").getByText("⚙", { exact: true }).click();
     await expect(page.getByText("Default provider")).toBeVisible();
@@ -100,7 +100,7 @@ test.describe.serial("Forge workbench shell (W1)", () => {
 
   test("window title and settings save flow through the bridge", async ({ page }) => {
     await boot(page);
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     const calls = await page.evaluate(() =>
       (window as any).__FORGE_MOCK__.calls.map((c: MockCall) => c.cmd),
     );
@@ -198,11 +198,11 @@ test.describe.serial("Forge workbench shell (W1)", () => {
     await boot(page);
     await expect(page.locator("#wb-sidebar")).toContainText("AGENTS.md");
     await expect(page.locator("#wb-sidebar")).not.toContainText(".forge");
-    await page.locator("#wb-editor").click();
     await page.keyboard.press("Control+p");
-    await expect(page.locator(".quick-input-widget")).toBeVisible();
-    await page.locator(".quick-input-widget input").fill(".forge");
-    await expect(page.locator(".quick-input-widget")).not.toContainText("rules.toml");
+    await expect(page.getByTestId("forge-quick-open")).toBeVisible();
+    await page.locator('[data-testid="forge-quick-open"] input').fill(".forge");
+    await expect(page.getByTestId("forge-quick-open")).not.toContainText("rules.toml");
+    await expect(page.getByTestId("forge-quick-open")).not.toContainText("AGENTS.md");
     await page.keyboard.press("Escape");
   });
 
