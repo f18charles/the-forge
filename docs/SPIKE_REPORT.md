@@ -1,4 +1,9 @@
-# Spike report — VS Code workbench inside Tauri (specs 10 and 11)
+# Spike report — VS Code workbench inside Tauri (specs 10, 11 and 13)
+
+> **Decision update (spec 13): GO (Option B).** Option B is chosen: VS Code
+> workbench via `monaco-vscode-api` inside Tauri. The size, RAM and startup
+> limits measured below were dropped by decision; they are kept for history
+> only and are not gates. The terminal (Check 2) is built in W2 of spec 13.
 
 Branch `spike/workbench-evidence` (continues `spike/workbench`). Throwaway
 code; this report is the product.
@@ -21,8 +26,8 @@ React **18.3.1**, TypeScript **5.6.x**, Tauri **2**, Playwright **1.66.0**.
 
 ## Measurements
 
-Limits: idle RAM **≤ 500 MB**, cold start **≤ 4 s**; a miss of more than 30 %
-with no fix triggers the Option C fallback (spec 10).
+Limits below are historical: they were dropped by the spec 13 decision and are
+not gates. Idle RAM was **≤ 500 MB**, cold start **≤ 4 s**.
 
 | Metric | Limit | Windows release | Ubuntu CI (WebKitGTK) | Chromium (Playwright) |
 |---|---|---|---|---|
@@ -238,7 +243,7 @@ html. TypeScript **language features** were deliberately left out because they
 need `SharedArrayBuffer`/cross-origin isolation headers, which are awkward
 behind the Tauri custom protocol.
 
-## Effort estimate for phases P2–P5 (if Option B is chosen)
+## Effort estimate for phases P2–P5 (Option B)
 
 | Phase | Scope | Estimate |
 |---|---|---|
@@ -266,33 +271,20 @@ behind the Tauri custom protocol.
 
 ## Verdict
 
-**NO-GO for Option B (VS Code workbench inside Tauri); fall back to Option C
-(VS Code extension shell).**
+**GO (Option B) — decided in spec 13.**
 
-The Ubuntu release build reached `FORGE_READY` and rendered correctly with no
-WebKitGTK workaround in two CI runs. Cold start is borderline but passes on the
-measured runs (2869/2885 ms against 4 s; probe boots 3302/4148 ms). Idle
-memory is not: **718.1/723.9 MB PSS against a 500 MB limit (+43.6 %/+44.8 %)**,
-past spec 10's +30 % fallback threshold, with no fix demonstrated. The DOM-heavy workbench plus its WebKit processes is the cost;
-nothing in this spike brings it near the budget.
+The workbench boots as a library, Custom Views attaches the parts, the build
+pipeline (Vite + WASM + workers + CSP) produces a bundle, the overlay review
+path works end-to-end in Rust and in a real browser engine without weakening
+the trust rules, and the Ubuntu release build boots and renders under WebKitGTK
+with no workaround.
 
-Positive findings still stand: the workbench boots as a library, Custom Views
-attaches the parts, the build pipeline (Vite + WASM + workers + CSP) produces a
-bundle, and the overlay review path works end-to-end in Rust and in a real
-browser engine without weakening the trust rules. Those findings transfer to
-Option C, where VS Code supplies the editor shell and the Rust core integrates
-through file providers.
+The earlier measurements still stand as history: cold start 2869/2885 ms on
+the measured Ubuntu runs, idle PSS 718.1/723.9 MB against the old 500 MB limit.
+Spec 13 dropped those limits by decision (no size, RAM or startup limits), so
+they no longer block Option B. Optimization comes later. The terminal (Check 2)
+is built in W2 of spec 13; LSP/DAP remain out of scope.
 
-Windows is still unmeasured. It is unlikely to overturn the decision unless a
-single structural memory fix brings idle PSS below 650 MB on both platforms. If the team wants to challenge the 500 MB budget itself, that is
-a product decision, not a spike result.
-
-Next actions:
-
-1. Run `scripts/measure-windows.ps1 -Runs 3` on a clean Windows login for the
-   record; Ubuntu already has two consistent runs.
-2. Keep the trust-path work (overlay, hash check, review flow) as the core for
-   Option C.
-3. Run `docs/SPIKE_CHECKLIST.md` by hand on Ubuntu 22.04/24.04 and Windows
-   only to close residual Check 1/3 gaps.
-4. Do not spend the Check 2 terminal time box on Option B.
+Windows release numbers were never measured in this session; Windows CI covers
+compile, test, clippy and bundle, and the spec 14 platform matrix tracks manual
+verification on the other OS.
