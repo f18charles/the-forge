@@ -1,11 +1,13 @@
 use crate::state::AppState;
 use forge_protocol::{
     AcceptFileArgs, ArchGraph, ClearApiKeyArgs, Conflict, ConflictDecision, ContextStatus,
-    CreateSessionArgs, DirEntry, FileContent, FileDiff, ForgeError, ListDirArgs, ListModelsArgs,
-    ModelInfo, OpenProjectArgs, PendingFile, ProcessInfo, ProviderTestResult, ReadContextFileArgs,
-    ReadFileArgs, ReorderContextFilesArgs, ResolveConflictArgs, SaveSettingsArgs, SendPromptArgs,
-    SessionIdArgs, SessionInfo, SetApiKeyArgs, Settings, Snapshot, TermCloseArgs, TermInputArgs,
-    TermOpenArgs, TermResizeArgs, TestProviderArgs, UpdatePendingFileArgs, WriteContextFileArgs,
+    CreateSessionArgs, DirEntry, FileContent, FileDiff, ForgeError, FsCopyArgs, FsCreateDirArgs,
+    FsCreateFileArgs, FsDeleteArgs, FsRenameArgs, FsRevealArgs, FsWriteFileArgs, ListDirArgs,
+    ListModelsArgs, ModelInfo, OpenProjectArgs, PendingFile, ProcessInfo, ProviderTestResult,
+    ReadContextFileArgs, ReadFileArgs, ReorderContextFilesArgs, ResolveConflictArgs,
+    SaveSettingsArgs, SearchFilesArgs, SearchTextArgs, SendPromptArgs, SessionIdArgs, SessionInfo,
+    SetApiKeyArgs, Settings, Snapshot, TermCloseArgs, TermInputArgs, TermOpenArgs, TermResizeArgs,
+    TestProviderArgs, UpdatePendingFileArgs, WriteContextFileArgs,
 };
 use tauri::State;
 
