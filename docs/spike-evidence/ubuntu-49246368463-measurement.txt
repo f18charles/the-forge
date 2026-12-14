@@ -1,0 +1,12 @@
+screenshot=artifacts/linux-evidence/workbench.png
+cold_start_ms=2885
+forge_reported_ready_ms=2060
+idle_pss_mb=723.9
+idle_rss_mb=937.1
+process_count=3
+processes=9354:forge-workbench:pss=98515kb:rss=186496kb 9369:WebKitNetworkPr:pss=26263kb:rss=68252kb 9395:WebKitWebProces:pss=616521kb:rss=704860kb 
+wall_s_including_idle=63
+idle_seconds=60
+exe=target/release/forge-workbench
+workspace=/home/runner/work/the-forge/the-forge
+workaround_used=none

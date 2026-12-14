@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   acceptFile,
   devStageFile,
+  formatError,
   listStaged,
   rejectFile,
   type PendingFile,
@@ -23,7 +24,7 @@ function ReviewDock() {
       if (mounted.current) setStaged(next);
     } catch (e) {
       if (mounted.current) {
-        setStatus(String(e));
+        setStatus(formatError(e));
         setError(true);
       }
     }
@@ -46,7 +47,7 @@ function ReviewDock() {
       setError(false);
     } catch (e) {
       setStatus(
-        `Accept failed (${file.path}): ${String(e)} — the file changed since review; reopen the diff`,
+        `Accept failed (${file.path}): ${formatError(e)} — the file changed since review; reopen the diff`,
       );
       setError(true);
     }
@@ -59,7 +60,7 @@ function ReviewDock() {
       setStatus(`Rejected ${file.path}`);
       setError(false);
     } catch (e) {
-      setStatus(`Reject failed: ${String(e)}`);
+      setStatus(`Reject failed: ${formatError(e)}`);
       setError(true);
     }
     await refresh();
@@ -74,7 +75,7 @@ function ReviewDock() {
       setStatus("Staged src/spike-demo.ts");
       setError(false);
     } catch (e) {
-      setStatus(`Stage failed: ${String(e)}`);
+      setStatus(`Stage failed: ${formatError(e)}`);
       setError(true);
     }
     await refresh();

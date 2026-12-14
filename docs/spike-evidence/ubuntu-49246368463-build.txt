@@ -1,0 +1,4 @@
+# CI ubuntu-evidence run 49246368463
+build_seconds=191
+artifact_bytes=89197048 ./target/release/bundle/appimage/Forge Workbench_0.1.0_amd64.AppImage
+artifact_bytes=5709732 ./target/release/bundle/deb/Forge Workbench_0.1.0_amd64.deb

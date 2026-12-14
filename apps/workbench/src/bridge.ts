@@ -20,6 +20,23 @@ export interface DirEntry {
   isDir: boolean;
 }
 
+/** Tauri rejects with the serialised `ForgeError` object; make it readable. */
+export function formatError(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e && typeof e === "object") {
+    const err = e as { code?: unknown; message?: unknown };
+    if (typeof err.code === "string" && typeof err.message === "string") {
+      return `${err.code}: ${err.message}`;
+    }
+    try {
+      return JSON.stringify(e);
+    } catch {
+      /* fall through */
+    }
+  }
+  return String(e);
+}
+
 export async function reportError(message: string): Promise<void> {
   return invoke<void>("report_error", { message });
 }
