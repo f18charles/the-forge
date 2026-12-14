@@ -22,9 +22,14 @@ impl OpenAiCompatProvider {
         headers: std::collections::BTreeMap<String, String>,
         supports_reasoning: bool,
     ) -> Self {
-        Self { base_url, api_key, headers, supports_reasoning, client: super::http_client() }
+        Self {
+            base_url,
+            api_key,
+            headers,
+            supports_reasoning,
+            client: super::http_client(),
+        }
     }
-
 }
 
 #[async_trait]
@@ -77,29 +82,26 @@ impl LlmProvider for OpenAiCompatProvider {
         .await?;
         let byte_stream = resp.bytes_stream();
         let state = OpenAiStreamState::default();
-        let s = futures::stream::unfold(
-            (byte_stream, state),
-            |(mut bs, mut st)| async move {
-                loop {
-                    if let Some(chunk) = st.next_chunk() {
-                        return Some((chunk, (bs, st)));
+        let s = futures::stream::unfold((byte_stream, state), |(mut bs, mut st)| async move {
+            loop {
+                if let Some(chunk) = st.next_chunk() {
+                    return Some((chunk, (bs, st)));
+                }
+                match bs.next().await {
+                    Some(Ok(bytes)) => st.buf.push_str(&String::from_utf8_lossy(&bytes)),
+                    Some(Err(e)) => {
+                        return Some((Err(ForgeError::provider(format!("stream: {e}"))), (bs, st)))
                     }
-                    match bs.next().await {
-                        Some(Ok(bytes)) => st.buf.push_str(&String::from_utf8_lossy(&bytes)),
-                        Some(Err(e)) => {
-                            return Some((Err(ForgeError::provider(format!("stream: {e}"))), (bs, st)))
+                    None => {
+                        st.ended = true;
+                        if let Some(chunk) = st.next_chunk() {
+                            return Some((chunk, (bs, st)));
                         }
-                        None => {
-                            st.ended = true;
-                            if let Some(chunk) = st.next_chunk() {
-                                return Some((chunk, (bs, st)));
-                            }
-                            return None;
-                        }
+                        return None;
                     }
                 }
-            },
-        );
+            }
+        });
         Ok(Box::pin(s))
     }
 }
@@ -151,15 +153,14 @@ impl OpenAiStreamState {
                         }
                         if let Some(tcs) = delta.get("tool_calls").and_then(|t| t.as_array()) {
                             for tc in tcs {
-                                let idx = tc
-                                    .get("index")
-                                    .and_then(|i| i.as_u64())
-                                    .unwrap_or(0) as usize;
-                                let entry = self.tool_acc.entry(idx).or_insert_with(|| ToolCallReq {
-                                    id: String::new(),
-                                    name: String::new(),
-                                    args: serde_json::Value::Null,
-                                });
+                                let idx =
+                                    tc.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
+                                let entry =
+                                    self.tool_acc.entry(idx).or_insert_with(|| ToolCallReq {
+                                        id: String::new(),
+                                        name: String::new(),
+                                        args: serde_json::Value::Null,
+                                    });
                                 if let Some(id) = tc.get("id").and_then(|s| s.as_str()) {
                                     entry.id = id.to_string();
                                 }
@@ -194,13 +195,23 @@ impl OpenAiStreamState {
                 }
             }
             if let Some(usage) = v.get("usage") {
-                let input = usage.get("prompt_tokens").and_then(|x| x.as_u64()).unwrap_or(0);
-                let output = usage.get("completion_tokens").and_then(|x| x.as_u64()).unwrap_or(0);
+                let input = usage
+                    .get("prompt_tokens")
+                    .and_then(|x| x.as_u64())
+                    .unwrap_or(0);
+                let output = usage
+                    .get("completion_tokens")
+                    .and_then(|x| x.as_u64())
+                    .unwrap_or(0);
                 let cache_hit = usage
                     .get("prompt_cache_hit_tokens")
                     .and_then(|x| x.as_u64())
                     .unwrap_or(0);
-                return Some(Ok(StreamChunk::Usage { input, cache_hit, output }));
+                return Some(Ok(StreamChunk::Usage {
+                    input,
+                    cache_hit,
+                    output,
+                }));
             }
         }
     }
@@ -378,11 +389,18 @@ mod wire_format_tests {
         let out = to_openai_messages(&[msg(
             "assistant",
             "let me look",
-            vec![ToolCallReq { id: "c".into(), name: "n".into(), args: json!({}) }],
+            vec![ToolCallReq {
+                id: "c".into(),
+                name: "n".into(),
+                args: json!({}),
+            }],
             None,
         )]);
         assert_eq!(out[0]["content"], json!("let me look"));
-        assert_eq!(out[0]["tool_calls"][0]["function"]["arguments"], json!("{}"));
+        assert_eq!(
+            out[0]["tool_calls"][0]["function"]["arguments"],
+            json!("{}")
+        );
     }
 
     #[test]
@@ -418,14 +436,16 @@ mod wire_format_tests {
     }
 
     fn state_with(buf: &str) -> OpenAiStreamState {
-        OpenAiStreamState { buf: buf.to_string(), ..Default::default() }
+        OpenAiStreamState {
+            buf: buf.to_string(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn parses_reasoning_delta() {
-        let mut st = state_with(
-            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n",
-        );
+        let mut st =
+            state_with("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n");
         match st.next_chunk() {
             Some(Ok(StreamChunk::Reasoning(t))) => assert_eq!(t, "think"),
             other => panic!("expected reasoning chunk, got {other:?}"),
@@ -492,5 +512,4 @@ mod wire_format_tests {
             other => panic!("expected text chunk, got {other:?}"),
         }
     }
-
 }

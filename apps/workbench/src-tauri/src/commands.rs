@@ -53,9 +53,12 @@ pub fn workspace_root(state: State<'_, SpikeState>) -> String {
 #[tauri::command]
 pub fn fs_stat(state: State<'_, SpikeState>, path: String) -> Result<Stat, ForgeError> {
     let abs = resolve_dir(&state.root, &path)?;
-    let meta = std::fs::metadata(&abs)
-        .map_err(|e| ForgeError::not_found(format!("stat {path}: {e}")))?;
-    Ok(Stat { is_dir: meta.is_dir(), size: meta.len() })
+    let meta =
+        std::fs::metadata(&abs).map_err(|e| ForgeError::not_found(format!("stat {path}: {e}")))?;
+    Ok(Stat {
+        is_dir: meta.is_dir(),
+        size: meta.len(),
+    })
 }
 
 #[tauri::command]
@@ -88,7 +91,11 @@ pub fn fs_read_file(state: State<'_, SpikeState>, path: String) -> Result<String
 
 #[tauri::command]
 pub fn list_staged(state: State<'_, SpikeState>) -> Result<Vec<PendingFile>, ForgeError> {
-    Ok(state.overlay.lock().map_err(|_| ForgeError::internal("overlay poisoned"))?.list())
+    Ok(state
+        .overlay
+        .lock()
+        .map_err(|_| ForgeError::internal("overlay poisoned"))?
+        .list())
 }
 
 #[tauri::command]
@@ -194,7 +201,7 @@ macro_rules! handler_list {
     };
 }
 
-pub fn handler<R: tauri::Runtime>(
-) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
+{
     handler_list!()
 }

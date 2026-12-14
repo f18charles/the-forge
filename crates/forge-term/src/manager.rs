@@ -30,14 +30,23 @@ pub struct TermManager {
 
 impl TermManager {
     pub fn new(root: PathBuf, tx: broadcast::Sender<CoreEvent>) -> Self {
-        Self { root, procs: Arc::new(Mutex::new(HashMap::new())), tx }
+        Self {
+            root,
+            procs: Arc::new(Mutex::new(HashMap::new())),
+            tx,
+        }
     }
 
     pub fn open(&self, label: &str, command: &str) -> ForgeResult<ProcessInfo> {
         let id = Uuid::new_v4().to_string();
         let pty_system = native_pty_system();
         let pair = pty_system
-            .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
             .map_err(|e| ForgeError::io(format!("openpty: {e}")))?;
         let cmd = build_command(command);
         let child = pair
@@ -145,7 +154,8 @@ impl TermManager {
         let mut w = p.writer.lock().unwrap();
         w.write_all(data.as_bytes())
             .map_err(|e| ForgeError::io(format!("write: {e}")))?;
-        w.flush().map_err(|e| ForgeError::io(format!("flush: {e}")))?;
+        w.flush()
+            .map_err(|e| ForgeError::io(format!("flush: {e}")))?;
         Ok(())
     }
 
@@ -157,7 +167,12 @@ impl TermManager {
         p.master
             .lock()
             .unwrap()
-            .resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
+            .resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
             .map_err(|e| ForgeError::io(format!("resize: {e}")))?;
         Ok(())
     }
@@ -182,7 +197,11 @@ impl TermManager {
     }
 
     /// Non-interactive run. Working dir = project root. Output capped at 64KB (keep tail).
-    pub async fn run_to_completion(&self, command: &str, timeout: Duration) -> ForgeResult<CommandResult> {
+    pub async fn run_to_completion(
+        &self,
+        command: &str,
+        timeout: Duration,
+    ) -> ForgeResult<CommandResult> {
         let cwd = self.root.clone();
         let cmd = command.to_string();
         let handle = tokio::task::spawn_blocking(move || {
@@ -245,7 +264,11 @@ fn shell_program() -> &'static str {
     if cfg!(windows) {
         "powershell.exe"
     } else {
-        std::env::var("SHELL").ok().as_deref().map(|_| "/bin/bash").unwrap_or("/bin/bash")
+        std::env::var("SHELL")
+            .ok()
+            .as_deref()
+            .map(|_| "/bin/bash")
+            .unwrap_or("/bin/bash")
     }
 }
 

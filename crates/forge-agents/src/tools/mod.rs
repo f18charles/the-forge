@@ -15,8 +15,8 @@ use forge_index::{ProjectIndex, Rules};
 use forge_overlay::Overlay;
 use forge_protocol::{Conflict, Settings};
 use forge_term::TermManager;
-use std::path::PathBuf;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
@@ -46,7 +46,11 @@ pub struct ToolSet {
 
 impl ToolSet {
     pub fn new(token: ContextToken, deps: ToolDeps, session_id: String) -> Self {
-        Self { session_id, deps, _token: token }
+        Self {
+            session_id,
+            deps,
+            _token: token,
+        }
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {

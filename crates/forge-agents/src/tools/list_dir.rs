@@ -5,7 +5,9 @@ use serde_json::json;
 pub fn spec() -> ToolSpec {
     ToolSpec {
         name: "list_dir".to_string(),
-        description: "List a project-relative directory to depth 2. Respects .gitignore. Skips .forge.".to_string(),
+        description:
+            "List a project-relative directory to depth 2. Respects .gitignore. Skips .forge."
+                .to_string(),
         schema: json!({
             "type": "object",
             "properties": { "path": { "type": "string" } },

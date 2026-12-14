@@ -75,7 +75,10 @@ impl Core {
         let sessions = store.load_sessions().unwrap_or_default();
         let mut transcripts = std::collections::BTreeMap::new();
         for s in &sessions {
-            transcripts.insert(s.id.clone(), store.load_transcript(&s.id).unwrap_or_default());
+            transcripts.insert(
+                s.id.clone(),
+                store.load_transcript(&s.id).unwrap_or_default(),
+            );
         }
 
         // Track conflicts so a resync or snapshot can restore a suspended run.
@@ -128,7 +131,10 @@ impl Core {
         let sessions = st.store.load_sessions().unwrap_or_default();
         let mut transcripts = std::collections::BTreeMap::new();
         for s in &sessions {
-            transcripts.insert(s.id.clone(), st.store.load_transcript(&s.id).unwrap_or_default());
+            transcripts.insert(
+                s.id.clone(),
+                st.store.load_transcript(&s.id).unwrap_or_default(),
+            );
         }
         let pending = st.overlay.lock().unwrap().list();
         let context = ContextGate::new(st.project.root.clone()).status()?;
@@ -176,7 +182,8 @@ impl Core {
         if let Ok(read) = std::fs::read_dir(&base) {
             for e in read.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
-                if name == ".forge" || name == "node_modules" || name == "target" || name == ".git" {
+                if name == ".forge" || name == "node_modules" || name == "target" || name == ".git"
+                {
                     continue;
                 }
                 let rel = e
@@ -185,7 +192,11 @@ impl Core {
                     .map(|p| p.to_string_lossy().replace('\\', "/"))
                     .unwrap_or_else(|_| name.clone());
                 let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                out.push(DirEntry { name, path: rel, is_dir });
+                out.push(DirEntry {
+                    name,
+                    path: rel,
+                    is_dir,
+                });
             }
         }
         // Overlay-added files.
@@ -195,7 +206,11 @@ impl Core {
                 if parent == path {
                     let name = pf.path.rsplit('/').next().unwrap_or(&pf.path).to_string();
                     if !out.iter().any(|e| e.path == pf.path) {
-                        out.push(DirEntry { name, path: pf.path, is_dir: false });
+                        out.push(DirEntry {
+                            name,
+                            path: pf.path,
+                            is_dir: false,
+                        });
                     }
                 }
             }
@@ -213,10 +228,19 @@ impl Core {
             .ok_or_else(|| ForgeError::not_found(format!("file not found: {path}")))?;
         let hash = forge_overlay::hash_content(&content);
         let language = language_for(path);
-        Ok(FileContent { path: path.to_string(), content, hash, language })
+        Ok(FileContent {
+            path: path.to_string(),
+            content,
+            hash,
+            language,
+        })
     }
 
-    pub async fn create_session(self: &Arc<Self>, role: Role, name: &str) -> ForgeResult<SessionInfo> {
+    pub async fn create_session(
+        self: &Arc<Self>,
+        role: Role,
+        name: &str,
+    ) -> ForgeResult<SessionInfo> {
         self.require_state()?;
         let settings = self.settings.lock().unwrap().clone();
         let info = forge_agents::agent::new_session(role, name, &settings);
@@ -326,8 +350,13 @@ impl Core {
         self.require_state()?;
         let guard = self.state.lock().unwrap();
         let st = guard.as_ref().unwrap();
-        let p = st.overlay.lock().unwrap().update_by_user(path, content.to_string())?;
-        self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
+        let p = st
+            .overlay
+            .lock()
+            .unwrap()
+            .update_by_user(path, content.to_string())?;
+        self.bus
+            .emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
         Ok(p)
     }
 
@@ -349,11 +378,14 @@ impl Core {
                     idx.update_file(path, &c);
                 }
             }
-            self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
-            self.bus.emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
-                paths: vec![path.to_string()],
-            }));
-            self.bus.emit(CoreEvent::GitUpdated(git_info(&st.project.root)));
+            self.bus
+                .emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
+            self.bus
+                .emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
+                    paths: vec![path.to_string()],
+                }));
+            self.bus
+                .emit(CoreEvent::GitUpdated(git_info(&st.project.root)));
             let arch = st.index.lock().unwrap().to_arch_graph(&st.rules, &[]);
             self.bus.emit(CoreEvent::ArchUpdated(arch));
         }
@@ -372,10 +404,12 @@ impl Core {
                 serde_json::json!({"path": path}),
             );
         }
-        self.bus.emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
-        self.bus.emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
-            paths: vec![path.to_string()],
-        }));
+        self.bus
+            .emit(CoreEvent::PendingChanged(st.overlay.lock().unwrap().list()));
+        self.bus
+            .emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
+                paths: vec![path.to_string()],
+            }));
         Ok(())
     }
 
@@ -389,7 +423,9 @@ impl Core {
         // Update the tracked record first so the returned conflict is the real one.
         let updated = {
             let guard = self.state.lock().unwrap();
-            let st = guard.as_ref().ok_or_else(|| ForgeError::not_found("no project open"))?;
+            let st = guard
+                .as_ref()
+                .ok_or_else(|| ForgeError::not_found("no project open"))?;
             let mut map = st.conflicts.lock().unwrap();
             let c = map
                 .get_mut(id)
@@ -425,13 +461,17 @@ impl Core {
         forge_context::write_context_file(&st.project.root, &m, name, content)
     }
 
-    pub async fn reorder_context_files(&self, order: &[String]) -> ForgeResult<forge_protocol::ContextStatus> {
+    pub async fn reorder_context_files(
+        &self,
+        order: &[String],
+    ) -> ForgeResult<forge_protocol::ContextStatus> {
         self.require_state()?;
         let guard = self.state.lock().unwrap();
         let st = guard.as_ref().unwrap();
         let gate = ContextGate::new(st.project.root.clone());
         let status = gate.reorder(order)?;
-        self.bus.emit(CoreEvent::ContextStatusChanged(status.clone()));
+        self.bus
+            .emit(CoreEvent::ContextStatusChanged(status.clone()));
         Ok(status)
     }
 
@@ -443,7 +483,11 @@ impl Core {
         Ok(graph)
     }
 
-    pub async fn term_open(&self, label: &str, command: &str) -> ForgeResult<forge_protocol::ProcessInfo> {
+    pub async fn term_open(
+        &self,
+        label: &str,
+        command: &str,
+    ) -> ForgeResult<forge_protocol::ProcessInfo> {
         self.term.open(label, command)
     }
     pub async fn term_input(&self, id: &str, data: &str) -> ForgeResult<()> {
@@ -465,12 +509,21 @@ impl Core {
         settings: &Settings,
         provider_id: &str,
     ) -> Option<forge_protocol::ProviderConfig> {
-        let id = if provider_id.is_empty() { &settings.provider } else { provider_id };
+        let id = if provider_id.is_empty() {
+            &settings.provider
+        } else {
+            provider_id
+        };
         settings
             .providers
             .iter()
             .find(|p| p.id == id)
-            .or_else(|| settings.providers.iter().find(|p| p.id == settings.provider))
+            .or_else(|| {
+                settings
+                    .providers
+                    .iter()
+                    .find(|p| p.id == settings.provider)
+            })
             .cloned()
     }
 
@@ -513,7 +566,9 @@ impl Core {
     pub fn set_api_key(&self, provider_id: &str, key: &str) -> ForgeResult<Settings> {
         let mut settings = self.settings.lock().unwrap().clone();
         if !settings.providers.iter().any(|p| p.id == provider_id) {
-            return Err(ForgeError::not_found(format!("unknown provider: {provider_id}")));
+            return Err(ForgeError::not_found(format!(
+                "unknown provider: {provider_id}"
+            )));
         }
         set_api_key(provider_id, key)?;
         for provider in &mut settings.providers {
@@ -529,7 +584,9 @@ impl Core {
     pub fn clear_api_key(&self, provider_id: &str) -> ForgeResult<Settings> {
         let mut settings = self.settings.lock().unwrap().clone();
         if !settings.providers.iter().any(|p| p.id == provider_id) {
-            return Err(ForgeError::not_found(format!("unknown provider: {provider_id}")));
+            return Err(ForgeError::not_found(format!(
+                "unknown provider: {provider_id}"
+            )));
         }
         crate::settings::clear_api_key(provider_id)?;
         for provider in &mut settings.providers {
@@ -564,7 +621,6 @@ fn language_for(path: &str) -> String {
     }
     .to_string()
 }
-
 
 // Silence: ErrorSource/ErrorItem imported for future enrichment.
 #[allow(dead_code)]

@@ -21,7 +21,10 @@ fn accept_writes_file() {
     let (dir, mut ov) = setup();
     let p = ov.stage("a.txt", "hi\n".into(), "s1").unwrap();
     ov.accept("a.txt", &p.proposed_hash).unwrap();
-    assert_eq!(fs::read_to_string(dir.path().join("a.txt")).unwrap(), "hi\n");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "hi\n"
+    );
     assert_eq!(ov.pending_count(), 0);
 }
 
@@ -33,7 +36,10 @@ fn accept_with_wrong_hash_fails_and_marks_stale() {
     assert!(matches!(err.code, forge_protocol::ErrorCode::HashMismatch));
     let list = ov.list();
     assert_eq!(list.len(), 1);
-    assert!(matches!(list[0].status, forge_protocol::ReviewStatus::Stale));
+    assert!(matches!(
+        list[0].status,
+        forge_protocol::ReviewStatus::Stale
+    ));
 }
 
 #[test]
@@ -52,7 +58,10 @@ fn reject_leaves_disk_untouched() {
     fs::write(dir.path().join("a.txt"), "keep\n").unwrap();
     let _ = ov.stage("a.txt", "no\n".into(), "s1").unwrap();
     ov.reject("a.txt").unwrap();
-    assert_eq!(fs::read_to_string(dir.path().join("a.txt")).unwrap(), "keep\n");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "keep\n"
+    );
 }
 
 #[test]
@@ -60,7 +69,10 @@ fn read_through_returns_staged() {
     let (dir, mut ov) = setup();
     fs::write(dir.path().join("a.txt"), "disk\n").unwrap();
     let _ = ov.stage("a.txt", "staged\n".into(), "s1").unwrap();
-    assert_eq!(ov.read_through("a.txt").unwrap().as_deref(), Some("staged\n"));
+    assert_eq!(
+        ov.read_through("a.txt").unwrap().as_deref(),
+        Some("staged\n")
+    );
     assert_eq!(ov.read_through("b.txt").unwrap(), None);
 }
 

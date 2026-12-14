@@ -24,18 +24,32 @@ pub fn spec() -> ToolSpec {
 
 pub async fn run(deps: &ToolDeps, session_id: &str, args: &serde_json::Value) -> ToolOutcome {
     let _ = deps;
-    let rule_source = args.get("ruleSource").and_then(|s| s.as_str()).unwrap_or(".forge/rules.toml");
+    let rule_source = args
+        .get("ruleSource")
+        .and_then(|s| s.as_str())
+        .unwrap_or(".forge/rules.toml");
     let rule = args.get("rule").and_then(|s| s.as_str()).unwrap_or("");
-    let description = args.get("description").and_then(|s| s.as_str()).unwrap_or("");
+    let description = args
+        .get("description")
+        .and_then(|s| s.as_str())
+        .unwrap_or("");
     let evidence: Vec<String> = args
         .get("evidence")
         .and_then(|a| a.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
         .unwrap_or_default();
     let proposed_flow: Vec<String> = args
         .get("proposedFlow")
         .and_then(|a| a.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
         .unwrap_or_default();
     let reasoning = args.get("reasoning").and_then(|s| s.as_str()).unwrap_or("");
 

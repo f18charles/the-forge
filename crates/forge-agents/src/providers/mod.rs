@@ -63,7 +63,11 @@ pub enum StreamChunk {
     Text(String),
     Reasoning(String),
     ToolCall(ToolCallReq),
-    Usage { input: u64, cache_hit: u64, output: u64 },
+    Usage {
+        input: u64,
+        cache_hit: u64,
+        output: u64,
+    },
     Done,
 }
 
@@ -141,10 +145,7 @@ fn cancelled(cancel: &Option<Arc<AtomicBool>>) -> bool {
 }
 
 /// Sleep in short slices so a cancelled session stops promptly.
-async fn sleep_or_cancel(
-    total: Duration,
-    cancel: &Option<Arc<AtomicBool>>,
-) -> ForgeResult<()> {
+async fn sleep_or_cancel(total: Duration, cancel: &Option<Arc<AtomicBool>>) -> ForgeResult<()> {
     let mut remaining = total;
     while !remaining.is_zero() {
         if cancelled(cancel) {

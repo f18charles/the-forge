@@ -41,7 +41,14 @@ impl ProjectIndex {
                     })
                 })
                 .collect();
-            files.insert(sf.path, FileEntry { lang: sf.lang, imports, resolved });
+            files.insert(
+                sf.path,
+                FileEntry {
+                    lang: sf.lang,
+                    imports,
+                    resolved,
+                },
+            );
         }
         ProjectIndex { files, known }
     }
@@ -61,7 +68,14 @@ impl ProjectIndex {
             })
             .collect();
         self.known.insert(path.to_string());
-        self.files.insert(path.to_string(), FileEntry { lang, imports, resolved });
+        self.files.insert(
+            path.to_string(),
+            FileEntry {
+                lang,
+                imports,
+                resolved,
+            },
+        );
     }
 
     pub fn remove_file(&mut self, path: &str) {
@@ -124,9 +138,13 @@ impl ProjectIndex {
             }
         }
         for (from, entry) in self.files.iter() {
-            let Some(fl) = rules.layer_of(from) else { continue };
+            let Some(fl) = rules.layer_of(from) else {
+                continue;
+            };
             for ri in &entry.resolved {
-                let Some(tl) = rules.layer_of(&ri.target) else { continue };
+                let Some(tl) = rules.layer_of(&ri.target) else {
+                    continue;
+                };
                 if fl.name != tl.name {
                     edges.insert((fl.name.clone(), tl.name.clone()));
                 }
@@ -149,8 +167,12 @@ fn top_level_module_graph(index: &ProjectIndex, changed: &[(String, ChangeKind)]
         if !path.starts_with("src/") {
             continue;
         }
-        let Some(rest) = path.strip_prefix("src/") else { continue };
-        let Some(first) = rest.split('/').next() else { continue };
+        let Some(rest) = path.strip_prefix("src/") else {
+            continue;
+        };
+        let Some(first) = rest.split('/').next() else {
+            continue;
+        };
         if first.is_empty() {
             continue;
         }
@@ -181,6 +203,9 @@ fn top_level_module_graph(index: &ProjectIndex, changed: &[(String, ChangeKind)]
     }
     ArchGraph {
         nodes: nodes.into_values().collect(),
-        edges: edges.into_iter().map(|(from, to)| ArchEdge { from, to }).collect(),
+        edges: edges
+            .into_iter()
+            .map(|(from, to)| ArchEdge { from, to })
+            .collect(),
     }
 }

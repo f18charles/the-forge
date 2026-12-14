@@ -14,16 +14,28 @@ pub struct Overlay {
 
 impl Overlay {
     pub fn new(root: PathBuf) -> Self {
-        Self { root, files: BTreeMap::new() }
+        Self {
+            root,
+            files: BTreeMap::new(),
+        }
     }
 
     /// Stage an agent write. Reads current disk content as `original`.
     /// kind=new if file absent. Re-staging replaces content and resets status to Pending.
-    pub fn stage(&mut self, path: &str, content: String, session_id: &str) -> ForgeResult<PendingFile> {
+    pub fn stage(
+        &mut self,
+        path: &str,
+        content: String,
+        session_id: &str,
+    ) -> ForgeResult<PendingFile> {
         let abs = safe_join(&self.root, path)?;
         let existing = read_to_string_opt(&abs)?;
         let (kind, original, original_hash) = match existing {
-            Some(s) => (ChangeKind::Modified, Some(s.clone()), Some(hash_content(&s))),
+            Some(s) => (
+                ChangeKind::Modified,
+                Some(s.clone()),
+                Some(hash_content(&s)),
+            ),
             None => (ChangeKind::New, None, None),
         };
         let staged = StagedFile {

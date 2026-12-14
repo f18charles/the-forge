@@ -34,9 +34,12 @@ impl WatcherHandle {
                     }
                     Ok(Err(_)) => {}
                     Err(_) => {
-                        if !pending.is_empty() && last_emit.elapsed() >= Duration::from_millis(150) {
+                        if !pending.is_empty() && last_emit.elapsed() >= Duration::from_millis(150)
+                        {
                             let _ = tx.send(forge_protocol::CoreEvent::FsChanged(
-                                forge_protocol::FsChanged { paths: std::mem::take(&mut pending) },
+                                forge_protocol::FsChanged {
+                                    paths: std::mem::take(&mut pending),
+                                },
                             ));
                             last_emit = Instant::now();
                         }
@@ -44,12 +47,17 @@ impl WatcherHandle {
                 }
             }
         });
-        Some(Self { _watcher: watcher, _thread: thread })
+        Some(Self {
+            _watcher: watcher,
+            _thread: thread,
+        })
     }
 }
 
 fn rel_of(root: &Path, p: &Path) -> Option<String> {
-    p.strip_prefix(root).ok().map(|r| r.to_string_lossy().replace('\\', "/"))
+    p.strip_prefix(root)
+        .ok()
+        .map(|r| r.to_string_lossy().replace('\\', "/"))
 }
 
 fn should_ignore(rel: &str) -> bool {

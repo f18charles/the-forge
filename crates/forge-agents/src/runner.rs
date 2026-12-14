@@ -7,8 +7,7 @@ use forge_audit::AuditKind;
 use forge_context::ContextGate;
 use forge_protocol::{
     Conflict, ConflictDecision, ConflictStatus, CoreEvent, ErrorItem, ErrorSource, ForgeError,
-    PendingFile, Role, SessionInfo, SessionState, TranscriptAppended, TranscriptItem,
-    UsageInfo,
+    PendingFile, Role, SessionInfo, SessionState, TranscriptAppended, TranscriptItem, UsageInfo,
 };
 use futures::StreamExt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,7 +32,8 @@ pub struct RunnerDeps {
     pub store: Arc<Store>,
     pub bus: broadcast::Sender<CoreEvent>,
     pub budget: Arc<Mutex<Budget>>,
-    pub conflict_rx_factory: Arc<dyn Fn(String) -> oneshot::Receiver<ConflictDecisionPayload> + Send + Sync>,
+    pub conflict_rx_factory:
+        Arc<dyn Fn(String) -> oneshot::Receiver<ConflictDecisionPayload> + Send + Sync>,
 }
 
 pub struct SessionRunner {
@@ -54,7 +54,10 @@ impl SessionRunner {
     }
 
     pub fn session_id(&self) -> String {
-        self.session.lock().map(|s| s.id.clone()).unwrap_or_default()
+        self.session
+            .lock()
+            .map(|s| s.id.clone())
+            .unwrap_or_default()
     }
 
     pub fn cancel(&self) {
@@ -77,10 +80,13 @@ impl SessionRunner {
     fn append_item(&self, item: TranscriptItem) {
         let sid = self.session_id();
         let _ = self.deps.store.append_transcript(&sid, &item);
-        let _ = self.deps.bus.send(CoreEvent::TranscriptAppended(TranscriptAppended {
-            session_id: sid,
-            item,
-        }));
+        let _ = self
+            .deps
+            .bus
+            .send(CoreEvent::TranscriptAppended(TranscriptAppended {
+                session_id: sid,
+                item,
+            }));
     }
 
     fn emit_error(&self, message: String) {
@@ -185,7 +191,11 @@ impl SessionRunner {
                 self.set_state(SessionState::Idle, "cancelled", 1.0);
                 return Ok(());
             }
-            self.set_state(SessionState::Running, &format!("step {}", step + 1), (step as f64) / 40.0);
+            self.set_state(
+                SessionState::Running,
+                &format!("step {}", step + 1),
+                (step as f64) / 40.0,
+            );
 
             let mut msgs: Vec<ChatMessage> = Vec::with_capacity(history.len() + 2);
             msgs.push(sys.clone());
@@ -194,7 +204,11 @@ impl SessionRunner {
             let input_chars: usize = msgs.iter().map(|m| m.content.chars().count()).sum();
 
             let req = ChatRequest {
-                model: self.session.lock().map(|s| s.model.clone()).unwrap_or_default(),
+                model: self
+                    .session
+                    .lock()
+                    .map(|s| s.model.clone())
+                    .unwrap_or_default(),
                 messages: msgs,
                 tools: specs.clone(),
                 max_tokens: 8192,
@@ -234,7 +248,11 @@ impl SessionRunner {
                     }
                     StreamChunk::Reasoning(t) => reasoning_text.push_str(&t),
                     StreamChunk::ToolCall(tc) => tool_calls.push(tc),
-                    StreamChunk::Usage { input, cache_hit, output } => {
+                    StreamChunk::Usage {
+                        input,
+                        cache_hit,
+                        output,
+                    } => {
                         if let Ok(mut b) = self.deps.budget.lock() {
                             let model = self
                                 .session
@@ -248,11 +266,14 @@ impl SessionRunner {
                 }
             }
             if !pending_emit.is_empty() {
-                let _ = self.deps.bus.send(CoreEvent::StreamDelta(forge_protocol::StreamDelta {
-                    session_id: sid.clone(),
-                    item_id: agent_item_id.clone(),
-                    text: pending_emit,
-                }));
+                let _ = self
+                    .deps
+                    .bus
+                    .send(CoreEvent::StreamDelta(forge_protocol::StreamDelta {
+                        session_id: sid.clone(),
+                        item_id: agent_item_id.clone(),
+                        text: pending_emit,
+                    }));
             }
             if self.cancelled.load(Ordering::Relaxed) {
                 self.set_state(SessionState::Idle, "cancelled", 1.0);
@@ -260,8 +281,7 @@ impl SessionRunner {
             }
             if usage.is_none() {
                 // Provider omitted usage: estimate from text length.
-                let output_chars =
-                    agent_text.chars().count() + reasoning_text.chars().count();
+                let output_chars = agent_text.chars().count() + reasoning_text.chars().count();
                 if let Ok(mut b) = self.deps.budget.lock() {
                     let model = self
                         .session
@@ -462,7 +482,10 @@ impl SessionRunner {
         }
         let cid = conflict.id.clone();
         let rx = (self.deps.conflict_rx_factory)(cid.clone());
-        let _ = self.deps.bus.send(CoreEvent::ConflictRaised(conflict.clone()));
+        let _ = self
+            .deps
+            .bus
+            .send(CoreEvent::ConflictRaised(conflict.clone()));
         self.append_item(TranscriptItem::ConflictRaised {
             id: Uuid::new_v4().to_string(),
             conflict_id: cid.clone(),
@@ -544,8 +567,11 @@ impl SessionRunner {
                                 .exit_code
                                 .map(|c| c.to_string())
                                 .unwrap_or_else(|| "timeout".to_string());
-                            format!("exit {code}
-{}", r.output)
+                            format!(
+                                "exit {code}
+{}",
+                                r.output
+                            )
                         }
                         Err(e) => format!("error: {}", e.message),
                     }

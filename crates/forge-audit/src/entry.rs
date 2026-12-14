@@ -28,7 +28,8 @@ pub struct AuditEntry {
     pub hash: String,
 }
 
-pub const GENESIS_PREV_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+pub const GENESIS_PREV_HASH: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// Canonical JSON: sort object keys. serde_json already preserves insertion order
 /// for maps, so we normalize by round-tripping through BTreeMap.

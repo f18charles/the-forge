@@ -6,91 +6,147 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct OpenProjectArgs { pub path: String }
+pub struct OpenProjectArgs {
+    pub path: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ListDirArgs { pub path: String }
+pub struct ListDirArgs {
+    pub path: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ReadFileArgs { pub path: String }
+pub struct ReadFileArgs {
+    pub path: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CreateSessionArgs { pub role: Role, pub name: String }
+pub struct CreateSessionArgs {
+    pub role: Role,
+    pub name: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SendPromptArgs { pub session_id: String, pub text: String }
+pub struct SendPromptArgs {
+    pub session_id: String,
+    pub text: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SessionIdArgs { pub session_id: String }
+pub struct SessionIdArgs {
+    pub session_id: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PathArgs { pub path: String }
+pub struct PathArgs {
+    pub path: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UpdatePendingFileArgs { pub path: String, pub content: String }
+pub struct UpdatePendingFileArgs {
+    pub path: String,
+    pub content: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AcceptFileArgs { pub path: String, pub content_hash: String }
+pub struct AcceptFileArgs {
+    pub path: String,
+    pub content_hash: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ResolveConflictArgs { pub conflict_id: String, pub decision: ConflictDecision }
+pub struct ResolveConflictArgs {
+    pub conflict_id: String,
+    pub decision: ConflictDecision,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ReadContextFileArgs { pub name: String }
+pub struct ReadContextFileArgs {
+    pub name: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteContextFileArgs { pub name: String, pub content: String }
+pub struct WriteContextFileArgs {
+    pub name: String,
+    pub content: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ReorderContextFilesArgs { pub order: Vec<String> }
+pub struct ReorderContextFilesArgs {
+    pub order: Vec<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TermOpenArgs { pub label: String, pub command: String }
+pub struct TermOpenArgs {
+    pub label: String,
+    pub command: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TermInputArgs { pub process_id: String, pub data: String }
+pub struct TermInputArgs {
+    pub process_id: String,
+    pub data: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TermResizeArgs { pub process_id: String, pub cols: u16, pub rows: u16 }
+pub struct TermResizeArgs {
+    pub process_id: String,
+    pub cols: u16,
+    pub rows: u16,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TermCloseArgs { pub process_id: String }
+pub struct TermCloseArgs {
+    pub process_id: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SaveSettingsArgs { pub settings: Settings }
+pub struct SaveSettingsArgs {
+    pub settings: Settings,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SetApiKeyArgs { pub provider_id: String, pub key: String }
+pub struct SetApiKeyArgs {
+    pub provider_id: String,
+    pub key: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ClearApiKeyArgs { pub provider_id: String }
+pub struct ClearApiKeyArgs {
+    pub provider_id: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TestProviderArgs { pub provider_id: String, pub model_id: String }
+pub struct TestProviderArgs {
+    pub provider_id: String,
+    pub model_id: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ListModelsArgs { pub provider_id: String }
+pub struct ListModelsArgs {
+    pub provider_id: String,
+}
 
 /// Snake_case command names, matching the Tauri command names exactly.
 pub const COMMAND_NAMES: &[&str] = &[

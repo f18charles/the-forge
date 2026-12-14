@@ -33,7 +33,9 @@ pub fn check_staged(
     let mut out = Vec::new();
     for (path, content) in staged {
         let Some(lang) = lang_for(path) else { continue };
-        let Some(from_layer) = rules.layer_of(path) else { continue };
+        let Some(from_layer) = rules.layer_of(path) else {
+            continue;
+        };
         let imports = extract_imports(lang, content);
         for imp in imports {
             let Some(target) = resolve_import(path, &imp.raw, &known) else {
@@ -67,7 +69,9 @@ fn check_one(
     target: &str,
     line: u32,
 ) {
-    let Some(to_layer) = rules.layer_of(target) else { return };
+    let Some(to_layer) = rules.layer_of(target) else {
+        return;
+    };
     if from_layer_name == to_layer.name {
         return;
     }
@@ -87,17 +91,17 @@ fn check_one(
 pub fn violation_to_conflict(v: &[Violation], session_id: &str, rule_source: &str) -> Conflict {
     let first = v.first();
     let description = match first {
-        Some(f) => format!(
-            "{} imports {} but {}.",
-            f.from_layer, f.to_layer, f.rule
-        ),
+        Some(f) => format!("{} imports {} but {}.", f.from_layer, f.to_layer, f.rule),
         None => "Architecture violation detected.".to_string(),
     };
     let evidence: Vec<String> = v.iter().map(|x| format!("{}:{}", x.path, x.line)).collect();
     let proposed_flow = match first {
         Some(f) => vec![
             format!("Add a function in the '{}' layer", f.to_layer),
-            format!("Call it from '{}' instead of directly importing '{}'", f.from_layer, f.to_layer),
+            format!(
+                "Call it from '{}' instead of directly importing '{}'",
+                f.from_layer, f.to_layer
+            ),
         ],
         None => Vec::new(),
     };

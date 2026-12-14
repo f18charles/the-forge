@@ -21,3 +21,16 @@
 - Watch this file evolve per work package (W0–W9 and spec 14 sections 1–7).
 - W9 (retiring `apps/desktop`) is proposal-only until the user approves; no
   files are deleted in this phase.
+
+## Spec 14 §3 — check entry point and cross-OS tests
+
+- Line endings: **exact UTF-8 bytes are hashed** (SHA-256). CRLF and LF are
+  intentionally different hashes; accepted/staged content is written back
+  byte-for-byte and context files are never normalised. Tests cover both.
+- `safe_join` now rejects Windows drive prefixes (`C:/...`), UNC/absolute
+  paths, trailing dots/spaces and reserved device names (`CON`, `NUL`,
+  `COM1`...) on every OS, not just Windows.
+- The template `.forge/context.toml` used `[[file]]` while the manifest struct
+  expects `[[files]]`; corrected so new projects actually load context files.
+- `scripts/check.mjs` runs check-case, cargo fmt/clippy/test, tsc for both UIs,
+  desktop unit tests, workbench UI build and Playwright in order.

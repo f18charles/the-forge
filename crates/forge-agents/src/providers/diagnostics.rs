@@ -156,7 +156,11 @@ pub async fn test_connection(
         Ok(resp) => {
             let status = resp.status();
             if status.is_success() {
-                ProviderTestResult { ok: true, latency_ms, error: None }
+                ProviderTestResult {
+                    ok: true,
+                    latency_ms,
+                    error: None,
+                }
             } else {
                 let text = resp.text().await.unwrap_or_default();
                 ProviderTestResult {
@@ -175,7 +179,10 @@ pub async fn test_connection(
 }
 
 /// `GET {baseUrl}/models` (Anthropic: `GET /v1/models`).
-pub async fn fetch_models(cfg: &ProviderConfig, key: Option<String>) -> ForgeResult<Vec<ModelInfo>> {
+pub async fn fetch_models(
+    cfg: &ProviderConfig,
+    key: Option<String>,
+) -> ForgeResult<Vec<ModelInfo>> {
     let request = super::http_client()
         .get(models_url(cfg))
         .timeout(Duration::from_secs(20));
@@ -187,7 +194,10 @@ pub async fn fetch_models(cfg: &ProviderConfig, key: Option<String>) -> ForgeRes
     if !status.is_success() {
         let text = resp.text().await.unwrap_or_default();
         let err = classify(status.as_u16(), &text);
-        return Err(ForgeError::provider(format!("{} — {}", err.message, err.hint)));
+        return Err(ForgeError::provider(format!(
+            "{} — {}",
+            err.message, err.hint
+        )));
     }
     let value: serde_json::Value = resp
         .json()
@@ -235,7 +245,10 @@ mod tests {
             classify(400, r#"{"error":{"message":"unknown model: foo"}}"#).kind,
             ProviderErrorKind::ModelNotFound
         );
-        assert_eq!(classify(400, r#"{"error":"bad tools"}"#).kind, ProviderErrorKind::BadRequest);
+        assert_eq!(
+            classify(400, r#"{"error":"bad tools"}"#).kind,
+            ProviderErrorKind::BadRequest
+        );
         assert_eq!(classify(429, "{}").kind, ProviderErrorKind::RateLimit);
         assert_eq!(classify(503, "{}").kind, ProviderErrorKind::Server);
     }

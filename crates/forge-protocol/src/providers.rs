@@ -82,24 +82,34 @@ impl ProviderConfig {
 /// enough, and users can add custom OpenAI-compatible endpoints at runtime.
 pub fn default_providers() -> Vec<ProviderConfig> {
     vec![
-        ProviderConfig::new("deepseek", "DeepSeek", ProviderKind::OpenAi, "https://api.deepseek.com")
-            .with_models(vec![
-                ModelInfo {
-                    id: "deepseek-flash".to_string(),
-                    name: "DeepSeek Flash".to_string(),
-                    context_window: Some(1_000_000),
-                    supports_tools: true,
-                    supports_reasoning: true,
-                },
-                ModelInfo {
-                    id: "deepseek-v4-pro".to_string(),
-                    name: "DeepSeek V4 Pro".to_string(),
-                    context_window: Some(1_000_000),
-                    supports_tools: true,
-                    supports_reasoning: true,
-                },
-            ]),
-        ProviderConfig::new("openai", "OpenAI", ProviderKind::OpenAi, "https://api.openai.com/v1"),
+        ProviderConfig::new(
+            "deepseek",
+            "DeepSeek",
+            ProviderKind::OpenAi,
+            "https://api.deepseek.com",
+        )
+        .with_models(vec![
+            ModelInfo {
+                id: "deepseek-flash".to_string(),
+                name: "DeepSeek Flash".to_string(),
+                context_window: Some(1_000_000),
+                supports_tools: true,
+                supports_reasoning: true,
+            },
+            ModelInfo {
+                id: "deepseek-v4-pro".to_string(),
+                name: "DeepSeek V4 Pro".to_string(),
+                context_window: Some(1_000_000),
+                supports_tools: true,
+                supports_reasoning: true,
+            },
+        ]),
+        ProviderConfig::new(
+            "openai",
+            "OpenAI",
+            ProviderKind::OpenAi,
+            "https://api.openai.com/v1",
+        ),
         ProviderConfig::new(
             "anthropic",
             "Anthropic",
@@ -118,8 +128,18 @@ pub fn default_providers() -> Vec<ProviderConfig> {
             ProviderKind::OpenAi,
             "https://openrouter.ai/api/v1",
         ),
-        ProviderConfig::new("groq", "Groq", ProviderKind::OpenAi, "https://api.groq.com/openai/v1"),
-        ProviderConfig::new("mistral", "Mistral", ProviderKind::OpenAi, "https://api.mistral.ai/v1"),
+        ProviderConfig::new(
+            "groq",
+            "Groq",
+            ProviderKind::OpenAi,
+            "https://api.groq.com/openai/v1",
+        ),
+        ProviderConfig::new(
+            "mistral",
+            "Mistral",
+            ProviderKind::OpenAi,
+            "https://api.mistral.ai/v1",
+        ),
         ProviderConfig::new("xai", "xAI", ProviderKind::OpenAi, "https://api.x.ai/v1"),
         ProviderConfig::new(
             "together",
@@ -127,7 +147,12 @@ pub fn default_providers() -> Vec<ProviderConfig> {
             ProviderKind::OpenAi,
             "https://api.together.xyz/v1",
         ),
-        ProviderConfig::new("ollama", "Ollama (local)", ProviderKind::OpenAi, "http://localhost:11434/v1"),
+        ProviderConfig::new(
+            "ollama",
+            "Ollama (local)",
+            ProviderKind::OpenAi,
+            "http://localhost:11434/v1",
+        ),
         ProviderConfig::new(
             "lmstudio",
             "LM Studio (local)",
@@ -181,7 +206,10 @@ mod tests {
 
     #[test]
     fn kind_serializes_with_the_wire_names() {
-        assert_eq!(serde_json::to_string(&ProviderKind::OpenAi).unwrap(), "\"openai\"");
+        assert_eq!(
+            serde_json::to_string(&ProviderKind::OpenAi).unwrap(),
+            "\"openai\""
+        );
         assert_eq!(
             serde_json::to_string(&ProviderKind::Anthropic).unwrap(),
             "\"anthropic\""

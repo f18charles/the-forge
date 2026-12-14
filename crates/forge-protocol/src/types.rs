@@ -4,8 +4,14 @@ use std::collections::BTreeMap;
 
 fn default_models() -> ModelSettings {
     ModelSettings {
-        architect: ModelRef { provider: "deepseek".to_string(), model: "deepseek-v4-pro".to_string() },
-        builder: ModelRef { provider: "deepseek".to_string(), model: "deepseek-flash".to_string() },
+        architect: ModelRef {
+            provider: "deepseek".to_string(),
+            model: "deepseek-v4-pro".to_string(),
+        },
+        builder: ModelRef {
+            provider: "deepseek".to_string(),
+            model: "deepseek-flash".to_string(),
+        },
     }
 }
 
@@ -21,55 +27,111 @@ fn default_editor() -> EditorSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Role { Architect, Backend, Tests, Custom }
+pub enum Role {
+    Architect,
+    Backend,
+    Tests,
+    Custom,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum SessionState { Idle, Queued, Running, WaitingForUser, Error }
+pub enum SessionState {
+    Idle,
+    Queued,
+    Running,
+    WaitingForUser,
+    Error,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ChangeKind { New, Modified, Deleted }
+pub enum ChangeKind {
+    New,
+    Modified,
+    Deleted,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ReviewStatus { Pending, Accepted, Rejected, Stale }
+pub enum ReviewStatus {
+    Pending,
+    Accepted,
+    Rejected,
+    Stale,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum DiffOp { Context, Add, Remove }
+pub enum DiffOp {
+    Context,
+    Add,
+    Remove,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ConflictStatus { Open, Approved, Kept, Discussing }
+pub enum ConflictStatus {
+    Open,
+    Approved,
+    Kept,
+    Discussing,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ConflictDecision { Approve, Keep, Discuss }
+pub enum ConflictDecision {
+    Approve,
+    Keep,
+    Discuss,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum GateMode { Hard, Warn }
+pub enum GateMode {
+    Hard,
+    Warn,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ErrorSource { Agent, Terminal, Core }
+pub enum ErrorSource {
+    Agent,
+    Terminal,
+    Core,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ProcessState { Running, Exited, Failed }
+pub enum ProcessState {
+    Running,
+    Exited,
+    Failed,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum NodeKind { Layer, Module }
+pub enum NodeKind {
+    Layer,
+    Module,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum NodeStatus { Unchanged, New, Modified, Planned }
+pub enum NodeStatus {
+    Unchanged,
+    New,
+    Modified,
+    Planned,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ToolCallStatus { Running, Ok, Error }
+pub enum ToolCallStatus {
+    Running,
+    Ok,
+    Error,
+}
 
 // ---------- Session / context ----------
 
@@ -109,7 +171,12 @@ pub struct ContextStatus {
 
 impl Default for ContextStatus {
     fn default() -> Self {
-        Self { files: Vec::new(), all_loaded: false, tokens: 0, mode: GateMode::Hard }
+        Self {
+            files: Vec::new(),
+            all_loaded: false,
+            tokens: 0,
+            mode: GateMode::Hard,
+        }
     }
 }
 
@@ -170,9 +237,21 @@ pub struct Conflict {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum TranscriptItem {
-    UserMessage { id: String, text: String, ts: i64 },
-    AgentMessage { id: String, text: String, ts: i64 },
-    Reasoning { id: String, text: String, ts: i64 },
+    UserMessage {
+        id: String,
+        text: String,
+        ts: i64,
+    },
+    AgentMessage {
+        id: String,
+        text: String,
+        ts: i64,
+    },
+    Reasoning {
+        id: String,
+        text: String,
+        ts: i64,
+    },
     ToolCall {
         id: String,
         name: String,
@@ -181,7 +260,12 @@ pub enum TranscriptItem {
         duration_ms: Option<u64>,
         ts: i64,
     },
-    ContextLoaded { id: String, files: Vec<String>, tokens: u64, ts: i64 },
+    ContextLoaded {
+        id: String,
+        files: Vec<String>,
+        tokens: u64,
+        ts: i64,
+    },
     ReviewRequest {
         id: String,
         path: String,
@@ -190,8 +274,16 @@ pub enum TranscriptItem {
         kind: ChangeKind,
         ts: i64,
     },
-    ConflictRaised { id: String, conflict_id: String, ts: i64 },
-    Error { id: String, message: String, ts: i64 },
+    ConflictRaised {
+        id: String,
+        conflict_id: String,
+        ts: i64,
+    },
+    Error {
+        id: String,
+        message: String,
+        ts: i64,
+    },
 }
 
 // ---------- Processes / errors / usage / git ----------
@@ -294,7 +386,10 @@ pub struct ModelRef {
 
 impl ModelRef {
     pub fn new(provider: &str, model: &str) -> Self {
-        Self { provider: provider.to_string(), model: model.to_string() }
+        Self {
+            provider: provider.to_string(),
+            model: model.to_string(),
+        }
     }
 }
 
@@ -324,7 +419,10 @@ pub struct ReasoningSettings {
 
 impl Default for ReasoningSettings {
     fn default() -> Self {
-        Self { architect: ReasoningLevel::High, builder: ReasoningLevel::Off }
+        Self {
+            architect: ReasoningLevel::High,
+            builder: ReasoningLevel::Off,
+        }
     }
 }
 

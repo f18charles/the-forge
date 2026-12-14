@@ -26,7 +26,10 @@ impl Rules {
     pub fn load(root: &Path) -> ForgeResult<Rules> {
         let p = root.join(".forge").join("rules.toml");
         if !p.exists() {
-            return Ok(Rules { layers: Vec::new(), globsets: Vec::new() });
+            return Ok(Rules {
+                layers: Vec::new(),
+                globsets: Vec::new(),
+            });
         }
         let s = std::fs::read_to_string(&p)
             .map_err(|e| ForgeError::io(format!("read {}: {e}", p.display())))?;
@@ -36,8 +39,8 @@ impl Rules {
         for layer in &parsed.layer {
             let mut b = GlobSetBuilder::new();
             for pat in &layer.paths {
-                let g = Glob::new(pat)
-                    .map_err(|e| ForgeError::invalid(format!("glob {pat}: {e}")))?;
+                let g =
+                    Glob::new(pat).map_err(|e| ForgeError::invalid(format!("glob {pat}: {e}")))?;
                 b.add(g);
             }
             globsets.push(
@@ -45,7 +48,10 @@ impl Rules {
                     .map_err(|e| ForgeError::invalid(format!("globset {}: {e}", layer.name)))?,
             );
         }
-        Ok(Rules { layers: parsed.layer, globsets })
+        Ok(Rules {
+            layers: parsed.layer,
+            globsets,
+        })
     }
 
     pub fn layer_of(&self, path: &str) -> Option<&Layer> {

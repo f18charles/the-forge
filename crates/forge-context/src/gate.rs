@@ -28,7 +28,10 @@ impl ContextToken {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
-        Self { session_id: session_id.to_string(), issued_at }
+        Self {
+            session_id: session_id.to_string(),
+            issued_at,
+        }
     }
 
     pub fn session_id(&self) -> &str {
@@ -96,7 +99,12 @@ impl ContextGate {
             "context gate passed"
         );
 
-        let bundle = ContextBundle { text, files, tokens, warnings };
+        let bundle = ContextBundle {
+            text,
+            files,
+            tokens,
+            warnings,
+        };
         Ok((ContextToken::issue(session_id), bundle))
     }
 
@@ -123,9 +131,12 @@ impl ContextGate {
         // Same formatting as `pass`, so the two token counts always agree.
         let mut text = String::new();
         for f in &result.loaded {
-            text.push_str(&format!("=== {} ===
+            text.push_str(&format!(
+                "=== {} ===
 {}
-", f.name, f.content));
+",
+                f.name, f.content
+            ));
         }
 
         Ok(ContextStatus {
@@ -150,7 +161,10 @@ impl ContextGate {
         let mut reordered = Vec::with_capacity(manifest.files.len());
         for name in order {
             if let Some(spec) = manifest.files.iter().find(|s| &s.name == name) {
-                if !reordered.iter().any(|s: &crate::manifest::ContextSpec| &s.name == name) {
+                if !reordered
+                    .iter()
+                    .any(|s: &crate::manifest::ContextSpec| &s.name == name)
+                {
                     reordered.push(spec.clone());
                 }
             }

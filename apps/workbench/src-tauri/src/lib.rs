@@ -15,7 +15,10 @@ pub struct SpikeState {
 
 impl SpikeState {
     pub fn new(root: PathBuf) -> Self {
-        Self { overlay: Mutex::new(Overlay::new(root.clone())), root }
+        Self {
+            overlay: Mutex::new(Overlay::new(root.clone())),
+            root,
+        }
     }
 }
 

@@ -9,7 +9,9 @@
     "lint": "pnpm --filter desktop lint",
     "test:rust": "cargo test --workspace",
     "check-case": "node scripts/check-case.mjs",
-    "doctor": "node scripts/doctor.mjs"
+    "doctor": "node scripts/doctor.mjs",
+    "check": "node scripts/check.mjs",
+    "check:os": "node scripts/check.mjs --record"
   },
   "engines": {
     "node": ">=20",

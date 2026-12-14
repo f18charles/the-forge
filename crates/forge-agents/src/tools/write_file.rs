@@ -94,7 +94,8 @@ pub async fn run(deps: &ToolDeps, session_id: &str, args: &serde_json::Value) ->
     };
 
     if !violations.is_empty() {
-        let conflict = forge_index::violation_to_conflict(&violations, session_id, ".forge/rules.toml");
+        let conflict =
+            forge_index::violation_to_conflict(&violations, session_id, ".forge/rules.toml");
         return ToolOutcome::NeedsUser(conflict);
     }
 

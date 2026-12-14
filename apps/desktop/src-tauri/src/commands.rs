@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use forge_protocol::{
-    AcceptFileArgs, ArchGraph, Conflict, ConflictDecision, ContextStatus, CreateSessionArgs,
-    DirEntry, FileContent, FileDiff, ForgeError, ListDirArgs, OpenProjectArgs,
-    ClearApiKeyArgs, ListModelsArgs, ModelInfo, PendingFile, ProcessInfo, ProviderTestResult, ReadContextFileArgs,
+    AcceptFileArgs, ArchGraph, ClearApiKeyArgs, Conflict, ConflictDecision, ContextStatus,
+    CreateSessionArgs, DirEntry, FileContent, FileDiff, ForgeError, ListDirArgs, ListModelsArgs,
+    ModelInfo, OpenProjectArgs, PendingFile, ProcessInfo, ProviderTestResult, ReadContextFileArgs,
     ReadFileArgs, ReorderContextFilesArgs, ResolveConflictArgs, SaveSettingsArgs, SendPromptArgs,
     SessionIdArgs, SessionInfo, SetApiKeyArgs, Settings, Snapshot, TermCloseArgs, TermInputArgs,
     TermOpenArgs, TermResizeArgs, TestProviderArgs, UpdatePendingFileArgs, WriteContextFileArgs,
@@ -15,32 +15,50 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot, ForgeE
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn open_project(state: State<'_, AppState>, args: OpenProjectArgs) -> Result<Snapshot, ForgeError> {
+pub async fn open_project(
+    state: State<'_, AppState>,
+    args: OpenProjectArgs,
+) -> Result<Snapshot, ForgeError> {
     state.core.open_project(&args.path).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn list_dir(state: State<'_, AppState>, args: ListDirArgs) -> Result<Vec<DirEntry>, ForgeError> {
+pub async fn list_dir(
+    state: State<'_, AppState>,
+    args: ListDirArgs,
+) -> Result<Vec<DirEntry>, ForgeError> {
     state.core.list_dir(&args.path).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn read_file(state: State<'_, AppState>, args: ReadFileArgs) -> Result<FileContent, ForgeError> {
+pub async fn read_file(
+    state: State<'_, AppState>,
+    args: ReadFileArgs,
+) -> Result<FileContent, ForgeError> {
     state.core.read_file(&args.path).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn create_session(state: State<'_, AppState>, args: CreateSessionArgs) -> Result<SessionInfo, ForgeError> {
+pub async fn create_session(
+    state: State<'_, AppState>,
+    args: CreateSessionArgs,
+) -> Result<SessionInfo, ForgeError> {
     state.core.create_session(args.role, &args.name).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn send_prompt(state: State<'_, AppState>, args: SendPromptArgs) -> Result<(), ForgeError> {
+pub async fn send_prompt(
+    state: State<'_, AppState>,
+    args: SendPromptArgs,
+) -> Result<(), ForgeError> {
     state.core.send_prompt(&args.session_id, &args.text).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn stop_session(state: State<'_, AppState>, args: SessionIdArgs) -> Result<(), ForgeError> {
+pub async fn stop_session(
+    state: State<'_, AppState>,
+    args: SessionIdArgs,
+) -> Result<(), ForgeError> {
     state.core.stop_session(&args.session_id).await
 }
 
@@ -50,43 +68,73 @@ pub async fn stop_all(state: State<'_, AppState>) -> Result<(), ForgeError> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn get_file_diff(state: State<'_, AppState>, args: forge_protocol::PathArgs) -> Result<FileDiff, ForgeError> {
+pub async fn get_file_diff(
+    state: State<'_, AppState>,
+    args: forge_protocol::PathArgs,
+) -> Result<FileDiff, ForgeError> {
     state.core.get_file_diff(&args.path).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn update_pending_file(state: State<'_, AppState>, args: UpdatePendingFileArgs) -> Result<PendingFile, ForgeError> {
-    state.core.update_pending_file(&args.path, &args.content).await
+pub async fn update_pending_file(
+    state: State<'_, AppState>,
+    args: UpdatePendingFileArgs,
+) -> Result<PendingFile, ForgeError> {
+    state
+        .core
+        .update_pending_file(&args.path, &args.content)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn accept_file(state: State<'_, AppState>, args: AcceptFileArgs) -> Result<(), ForgeError> {
+pub async fn accept_file(
+    state: State<'_, AppState>,
+    args: AcceptFileArgs,
+) -> Result<(), ForgeError> {
     state.core.accept_file(&args.path, &args.content_hash).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn reject_file(state: State<'_, AppState>, args: forge_protocol::PathArgs) -> Result<(), ForgeError> {
+pub async fn reject_file(
+    state: State<'_, AppState>,
+    args: forge_protocol::PathArgs,
+) -> Result<(), ForgeError> {
     state.core.reject_file(&args.path).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn resolve_conflict(state: State<'_, AppState>, args: ResolveConflictArgs) -> Result<Conflict, ForgeError> {
+pub async fn resolve_conflict(
+    state: State<'_, AppState>,
+    args: ResolveConflictArgs,
+) -> Result<Conflict, ForgeError> {
     let d: ConflictDecision = args.decision;
     state.core.resolve_conflict(&args.conflict_id, d).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn read_context_file(state: State<'_, AppState>, args: ReadContextFileArgs) -> Result<String, ForgeError> {
+pub async fn read_context_file(
+    state: State<'_, AppState>,
+    args: ReadContextFileArgs,
+) -> Result<String, ForgeError> {
     state.core.read_context_file(&args.name).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn write_context_file(state: State<'_, AppState>, args: WriteContextFileArgs) -> Result<(), ForgeError> {
-    state.core.write_context_file(&args.name, &args.content).await
+pub async fn write_context_file(
+    state: State<'_, AppState>,
+    args: WriteContextFileArgs,
+) -> Result<(), ForgeError> {
+    state
+        .core
+        .write_context_file(&args.name, &args.content)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn reorder_context_files(state: State<'_, AppState>, args: ReorderContextFilesArgs) -> Result<ContextStatus, ForgeError> {
+pub async fn reorder_context_files(
+    state: State<'_, AppState>,
+    args: ReorderContextFilesArgs,
+) -> Result<ContextStatus, ForgeError> {
     state.core.reorder_context_files(&args.order).await
 }
 
@@ -96,7 +144,10 @@ pub async fn get_arch_graph(state: State<'_, AppState>) -> Result<ArchGraph, For
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn term_open(state: State<'_, AppState>, args: TermOpenArgs) -> Result<ProcessInfo, ForgeError> {
+pub async fn term_open(
+    state: State<'_, AppState>,
+    args: TermOpenArgs,
+) -> Result<ProcessInfo, ForgeError> {
     state.core.term_open(&args.label, &args.command).await
 }
 
@@ -106,8 +157,14 @@ pub async fn term_input(state: State<'_, AppState>, args: TermInputArgs) -> Resu
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn term_resize(state: State<'_, AppState>, args: TermResizeArgs) -> Result<(), ForgeError> {
-    state.core.term_resize(&args.process_id, args.cols, args.rows).await
+pub async fn term_resize(
+    state: State<'_, AppState>,
+    args: TermResizeArgs,
+) -> Result<(), ForgeError> {
+    state
+        .core
+        .term_resize(&args.process_id, args.cols, args.rows)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -121,27 +178,45 @@ pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, ForgeE
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn save_settings(state: State<'_, AppState>, args: SaveSettingsArgs) -> Result<Settings, ForgeError> {
+pub async fn save_settings(
+    state: State<'_, AppState>,
+    args: SaveSettingsArgs,
+) -> Result<Settings, ForgeError> {
     state.core.save_settings(args.settings).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn set_api_key(state: State<'_, AppState>, args: SetApiKeyArgs) -> Result<Settings, ForgeError> {
+pub async fn set_api_key(
+    state: State<'_, AppState>,
+    args: SetApiKeyArgs,
+) -> Result<Settings, ForgeError> {
     state.core.set_api_key(&args.provider_id, &args.key)
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn clear_api_key(state: State<'_, AppState>, args: ClearApiKeyArgs) -> Result<Settings, ForgeError> {
+pub async fn clear_api_key(
+    state: State<'_, AppState>,
+    args: ClearApiKeyArgs,
+) -> Result<Settings, ForgeError> {
     state.core.clear_api_key(&args.provider_id)
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn test_provider(state: State<'_, AppState>, args: TestProviderArgs) -> Result<ProviderTestResult, ForgeError> {
-    state.core.test_provider(&args.provider_id, &args.model_id).await
+pub async fn test_provider(
+    state: State<'_, AppState>,
+    args: TestProviderArgs,
+) -> Result<ProviderTestResult, ForgeError> {
+    state
+        .core
+        .test_provider(&args.provider_id, &args.model_id)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn list_models(state: State<'_, AppState>, args: ListModelsArgs) -> Result<Vec<ModelInfo>, ForgeError> {
+pub async fn list_models(
+    state: State<'_, AppState>,
+    args: ListModelsArgs,
+) -> Result<Vec<ModelInfo>, ForgeError> {
     state.core.list_models(&args.provider_id).await
 }
 
@@ -179,6 +254,7 @@ macro_rules! handler {
     };
 }
 
-pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
+{
     handler!()
 }
