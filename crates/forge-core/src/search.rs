@@ -65,7 +65,7 @@ pub fn search_files(
     limit: usize,
     staged: &BTreeMap<String, String>,
 ) -> SearchFilesResult {
-    let cap = limit.min(MAX_RESULTS).max(1);
+    let cap = limit.clamp(1, MAX_RESULTS);
     let needle = query.to_lowercase();
     let mut files: Vec<SearchFile> = Vec::new();
     let mut truncated = false;
@@ -126,7 +126,7 @@ pub fn search_text(
     limit: usize,
     staged: &BTreeMap<String, String>,
 ) -> Result<SearchTextResult, String> {
-    let cap = limit.min(MAX_RESULTS).max(1);
+    let cap = limit.clamp(1, MAX_RESULTS);
     let expr = if is_regex {
         pattern.to_string()
     } else {

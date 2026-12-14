@@ -64,8 +64,12 @@ async fn shell_command_that_edits_rules_is_reverted_and_raises_conflict() {
     let before = snapshot(root);
     assert!(before.files.contains_key(".forge/rules.toml"));
 
-    // A fake command that edits .forge/rules.toml (works in bash and PowerShell).
-    let cmd = "echo '# tampered' >> .forge/rules.toml";
+    // A fake command that edits .forge/rules.toml (UTF-8 on both shells).
+    let cmd = if cfg!(windows) {
+        "Add-Content -Path .forge/rules.toml -Value '# tampered' -Encoding Ascii"
+    } else {
+        "echo '# tampered' >> .forge/rules.toml"
+    };
     let _ = deps
         .term
         .run_to_completion(cmd, std::time::Duration::from_secs(30))
@@ -101,8 +105,13 @@ async fn run_command_tool_turns_rule_change_into_conflict() {
     let dir = make_project();
     let root = dir.path();
     let (deps, _audit) = tool_deps(root);
+    let command = if cfg!(windows) {
+        "Add-Content -Path .forge/rules.toml -Value '# changed' -Encoding Ascii"
+    } else {
+        "echo '# changed' >> .forge/rules.toml"
+    };
     let args = serde_json::json!({
-        "command": "echo '# changed' >> .forge/rules.toml",
+        "command": command,
         "approved": true
     });
     match forge_agents::tools::run_command::run(&deps, &args).await {
