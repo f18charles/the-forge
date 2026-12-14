@@ -622,6 +622,146 @@ impl Core {
         Ok(settings)
     }
 
+    fn user_op(
+        &self,
+        op: &str,
+        path: &str,
+        extra: serde_json::Value,
+        changed: Vec<String>,
+    ) -> ForgeResult<()> {
+        self.require_state()?;
+        let guard = self.state.lock().unwrap();
+        let st = guard.as_ref().unwrap();
+        if let Ok(mut a) = st.audit.lock() {
+            a.append(
+                None,
+                forge_audit::AuditKind::UserFileOp,
+                serde_json::json!({"op": op, "path": path, "detail": extra}),
+            )?;
+        }
+        if !changed.is_empty() {
+            self.bus
+                .emit(CoreEvent::FsChanged(forge_protocol::FsChanged {
+                    paths: changed,
+                }));
+        }
+        self.bus
+            .emit(CoreEvent::GitUpdated(git_info(&st.project.root)));
+        Ok(())
+    }
+
+    pub async fn fs_create_file(&self, path: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::create_file(&st.project.root, path)?;
+        }
+        self.user_op(
+            "create_file",
+            path,
+            serde_json::json!({}),
+            vec![path.to_string()],
+        )
+    }
+
+    pub async fn fs_create_dir(&self, path: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::create_dir(&st.project.root, path)?;
+        }
+        self.user_op(
+            "create_dir",
+            path,
+            serde_json::json!({}),
+            vec![path.to_string()],
+        )
+    }
+
+    pub async fn fs_rename(&self, from: &str, to: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::rename(&st.project.root, from, to)?;
+        }
+        self.user_op(
+            "rename",
+            from,
+            serde_json::json!({"to": to}),
+            vec![from.to_string(), to.to_string()],
+        )
+    }
+
+    pub async fn fs_delete(&self, path: &str, permanent: bool) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::delete(&st.project.root, path, permanent)?;
+        }
+        self.user_op(
+            "delete",
+            path,
+            serde_json::json!({"permanent": permanent}),
+            vec![path.to_string()],
+        )
+    }
+
+    pub async fn fs_copy(&self, from: &str, to: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            crate::userfs::copy(&st.project.root, from, to)?;
+        }
+        self.user_op(
+            "copy",
+            from,
+            serde_json::json!({"to": to}),
+            vec![from.to_string(), to.to_string()],
+        )
+    }
+
+    pub async fn fs_write_file(
+        &self,
+        path: &str,
+        content: &str,
+        expected_hash: Option<&str>,
+    ) -> ForgeResult<String> {
+        self.require_state()?;
+        let hash = {
+            let guard = self.state.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            let hash = crate::userfs::write_file(&st.project.root, path, content, expected_hash)?;
+            if let Ok(mut idx) = st.index.lock() {
+                idx.update_file(path, content);
+            }
+            if let Ok(mut ov) = st.overlay.lock() {
+                if ov.list().iter().any(|p| p.path == path) {
+                    let _ = ov.update_by_user(path, content.to_string());
+                }
+            }
+            hash
+        };
+        self.user_op(
+            "write_file",
+            path,
+            serde_json::json!({"bytes": content.len()}),
+            vec![path.to_string()],
+        )?;
+        Ok(hash)
+    }
+
+    pub async fn fs_reveal(&self, path: &str) -> ForgeResult<()> {
+        self.require_state()?;
+        let guard = self.state.lock().unwrap();
+        let st = guard.as_ref().unwrap();
+        crate::userfs::reveal(&st.project.root, path)
+    }
+
     pub fn shutdown(&self) {
         self.term.shutdown();
     }

@@ -40,6 +40,13 @@ export interface Bridge {
   getArchGraph(): Promise<ArchGraph>;
   termOpen(label: string, command: string, profileId?: string): Promise<ProcessInfo>;
   listShellProfiles(): Promise<ShellProfile[]>;
+  fsCreateFile(path: string): Promise<void>;
+  fsCreateDir(path: string): Promise<void>;
+  fsRename(from: string, to: string): Promise<void>;
+  fsDelete(path: string, permanent?: boolean): Promise<void>;
+  fsCopy(from: string, to: string): Promise<void>;
+  fsWriteFile(path: string, content: string, expectedHash?: string): Promise<string>;
+  fsReveal(path: string): Promise<void>;
   termInput(processId: string, data: string): Promise<void>;
   termResize(processId: string, cols: number, rows: number): Promise<void>;
   termClose(processId: string): Promise<void>;

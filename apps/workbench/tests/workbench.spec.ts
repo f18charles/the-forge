@@ -154,4 +154,43 @@ test.describe.serial("Forge workbench shell (W1)", () => {
     await expect(page.locator(".xterm")).toContainText("REPLAY_ME", { timeout: 5000 });
     await page.screenshot({ path: `${SHOTS}12-terminal.png` });
   });
+
+  test("file ops: create, edit, save, rename, delete (W3)", async ({ page }) => {
+    await boot(page);
+    const disk = (path: string) =>
+      page.evaluate((p) => {
+        const m = (window as any).__FORGE_MOCK__.disk as Map<string, string>;
+        return m.has(p) ? m.get(p) : null;
+      }, path);
+
+    // File > New File…
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: /New File/ }).click();
+    await expect(page.locator(".quick-input-widget")).toBeVisible();
+    await page.locator(".quick-input-widget input").fill("notes/todo.md");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => disk("notes/todo.md")).toBe("");
+    await expect(page.locator("#wb-editor .tab")).toContainText("todo.md");
+
+    // Edit and save with Ctrl+S.
+    await page.locator("#wb-editor .monaco-editor").click();
+    await page.keyboard.type("# Hello W3");
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => disk("notes/todo.md")).toContain("# Hello W3");
+
+    // Rename through File > Rename…
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Rename/ }).click();
+    await expect(page.locator(".quick-input-widget")).toBeVisible();
+    await page.locator(".quick-input-widget input").fill("notes/renamed.md");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => disk("notes/renamed.md")).toContain("# Hello W3");
+    expect(await disk("notes/todo.md")).toBeNull();
+
+    // Delete through File > Delete (mock trash succeeds).
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Delete/ }).click();
+    await expect.poll(() => disk("notes/renamed.md")).toBeNull();
+    await page.screenshot({ path: `${SHOTS}13-file-ops.png` });
+  });
 });

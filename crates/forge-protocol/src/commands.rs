@@ -180,4 +180,11 @@ pub const COMMAND_NAMES: &[&str] = &[
     "clear_api_key",
     "test_provider",
     "list_models",
+    "fs_create_file",
+    "fs_create_dir",
+    "fs_rename",
+    "fs_delete",
+    "fs_copy",
+    "fs_write_file",
+    "fs_reveal",
 ];

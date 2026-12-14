@@ -230,6 +230,53 @@ pub async fn list_models(
     state.core.list_models(&args.provider_id).await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_create_file(
+    state: State<'_, AppState>,
+    args: FsCreateFileArgs,
+) -> Result<(), ForgeError> {
+    state.core.fs_create_file(&args.path).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_create_dir(
+    state: State<'_, AppState>,
+    args: FsCreateDirArgs,
+) -> Result<(), ForgeError> {
+    state.core.fs_create_dir(&args.path).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_rename(state: State<'_, AppState>, args: FsRenameArgs) -> Result<(), ForgeError> {
+    state.core.fs_rename(&args.from, &args.to).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_delete(state: State<'_, AppState>, args: FsDeleteArgs) -> Result<(), ForgeError> {
+    state.core.fs_delete(&args.path, args.permanent).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_copy(state: State<'_, AppState>, args: FsCopyArgs) -> Result<(), ForgeError> {
+    state.core.fs_copy(&args.from, &args.to).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_write_file(
+    state: State<'_, AppState>,
+    args: FsWriteFileArgs,
+) -> Result<String, ForgeError> {
+    state
+        .core
+        .fs_write_file(&args.path, &args.content, args.expected_hash.as_deref())
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_reveal(state: State<'_, AppState>, args: FsRevealArgs) -> Result<(), ForgeError> {
+    state.core.fs_reveal(&args.path).await
+}
+
 macro_rules! handler {
     () => {
         tauri::generate_handler![
@@ -261,6 +308,13 @@ macro_rules! handler {
             clear_api_key,
             test_provider,
             list_models,
+            fs_create_file,
+            fs_create_dir,
+            fs_rename,
+            fs_delete,
+            fs_copy,
+            fs_write_file,
+            fs_reveal,
         ]
     };
 }

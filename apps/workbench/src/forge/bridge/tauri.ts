@@ -67,6 +67,14 @@ export function createTauriBridge(): Bridge {
     termOpen: (label, command, profileId) =>
       call("term_open", { args: { label, command, profileId } }),
     listShellProfiles: () => call("list_shell_profiles"),
+    fsCreateFile: (path) => call("fs_create_file", { args: { path } }),
+    fsCreateDir: (path) => call("fs_create_dir", { args: { path } }),
+    fsRename: (from, to) => call("fs_rename", { args: { from, to } }),
+    fsDelete: (path, permanent = false) => call("fs_delete", { args: { path, permanent } }),
+    fsCopy: (from, to) => call("fs_copy", { args: { from, to } }),
+    fsWriteFile: (path, content, expectedHash) =>
+      call("fs_write_file", { args: { path, content, expectedHash } }),
+    fsReveal: (path) => call("fs_reveal", { args: { path } }),
     termInput: (processId, data) => call("term_input", { args: { processId, data } }),
     termResize: (processId, cols, rows) =>
       call("term_resize", { args: { processId, cols, rows } }),

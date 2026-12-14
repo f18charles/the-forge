@@ -288,6 +288,13 @@ with camelCase keys. All commands return `Result<T, ForgeError>`.
 | getArchGraph | — | ArchGraph |
 | termOpen | { label, command, profileId? } | ProcessInfo |
 | listShellProfiles | — | ShellProfile[] |
+| fsCreateFile | { path } | void |
+| fsCreateDir | { path } | void |
+| fsRename | { from, to } | void |
+| fsDelete | { path, permanent? } | void |
+| fsCopy | { from, to } | void |
+| fsWriteFile | { path, content, expectedHash? } | string (new hash) |
+| fsReveal | { path } | void |
 | termInput | { processId, data } | void |
 | termResize | { processId, cols, rows } | void |
 | termClose | { processId } | void |

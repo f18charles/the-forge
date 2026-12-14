@@ -129,7 +129,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   settings: emptySettings,
   arch: { nodes: [], edges: [] },
 
-  mainTab: "agents",
+  mainTab: "files",
   activeSessionId: null,
   openFiles: [],
   activeFile: null,
@@ -356,7 +356,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         sessions: [...s.sessions, info],
         activeSessionId: info.id,
         transcripts: { ...s.transcripts, [info.id]: [] },
-        mainTab: "agents",
+        mainTab: "files",
       }));
     } catch (e) {
       set({ statusMessage: (e as ForgeError).message });

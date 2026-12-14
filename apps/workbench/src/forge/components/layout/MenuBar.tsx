@@ -59,6 +59,15 @@ export default function MenuBar() {
       case "File":
         return [
           { label: "Open project…", action: () => void openProjectViaDialog() },
+          { label: "", separator: true },
+          { label: "New File…", action: () => void executeCommand("forge.file.newFile") },
+          { label: "New Folder…", action: () => void executeCommand("forge.file.newFolder") },
+          { label: "Rename…", action: () => void executeCommand("forge.file.rename") },
+          { label: "Delete", action: () => void executeCommand("forge.file.delete") },
+          { label: "Copy As…", action: () => void executeCommand("forge.file.copy") },
+          { label: "Reveal in File Manager", action: () => void executeCommand("forge.file.reveal") },
+          { label: "Save", shortcut: "Ctrl+S", action: () => void executeCommand("forge.file.save") },
+          { label: "", separator: true },
           { label: "Open settings", shortcut: "Ctrl+,", action: () => setMainTab("settings") },
           { label: "", separator: true },
           { label: "Quit", action: () => void appWindow().then((w) => w?.close()) },

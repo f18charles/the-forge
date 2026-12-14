@@ -38,7 +38,9 @@ import { registerFileSystemOverlay } from "@codingame/monaco-vscode-files-servic
 import { IStatusbarService } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/statusbar/browser/statusbar.service";
 import { StatusbarAlignment } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/statusbar/browser/statusbar";
 import { fsStat, listStaged, reportError, reportReady, workspaceRoot } from "./bridge";
-import { ReadOnlyFileSystemProvider, StagedFileSystemProvider } from "./fileProvider";
+import { WritableFileSystemProvider, StagedFileSystemProvider } from "./fileProvider";
+import { registerFileCommands } from "./fileOps";
+import { listen } from "@tauri-apps/api/event";
 import { useAppStore } from "@/store/useAppStore";
 import { selectErrorCounts, selectPendingCount, selectRunningAgents } from "@/store/selectors";
 import { formatCost, formatTokens } from "@/lib/format";
@@ -86,7 +88,7 @@ export async function bootWorkbench(): Promise<void> {
   root = await workspaceRoot();
   const rootUri = vscode.Uri.file(root);
 
-  const fileProvider = new ReadOnlyFileSystemProvider(root);
+  const fileProvider = new WritableFileSystemProvider(root);
   const stagedProvider = new StagedFileSystemProvider();
   // Must exist before initialize(): the workspace folder is resolved through it.
   registerFileSystemOverlay(1, fileProvider);
@@ -167,7 +169,11 @@ export async function bootWorkbench(): Promise<void> {
   });
 
   await registerForgeCommands();
+  registerFileCommands();
   await installStatusBarItems();
+  void listen<{ paths: string[] }>("forge://fs_changed", (e) => {
+    fileProvider.notifyChanged(e.payload?.paths ?? []);
+  }).catch(() => undefined);
 
   await openInitialFile(root);
   const ready = Math.round(performance.now());

@@ -206,6 +206,9 @@ export function installMockTauri(): void {
         return { path: rawPath, content, hash: hash(content), language: "plaintext" };
       }
       case "fs_stat": {
+        if (rawPath === ".forge" || rawPath.startsWith(".forge/")) {
+          throw { code: "protectedPath", message: "Edit project rules in the Architecture tab" };
+        }
         if (rawPath === "") return { isDir: true, size: 0 };
         if (disk.has(rawPath)) return { isDir: false, size: disk.get(rawPath)!.length };
         if (dirEntries(rawPath).length > 0) return { isDir: true, size: 0 };
@@ -214,10 +217,68 @@ export function installMockTauri(): void {
       case "fs_read_dir":
         return dirEntries(rawPath);
       case "fs_read_file": {
+        if (rawPath === ".forge" || rawPath.startsWith(".forge/")) {
+          throw { code: "protectedPath", message: "Edit project rules in the Architecture tab" };
+        }
         const content = disk.get(rawPath);
         if (content === undefined) notFound(`read ${rawPath}`);
-        return content;
+        return { content, hash: hash(content) };
       }
+      case "fs_create_file": {
+        if (disk.has(rawPath)) throw { code: "invalid", message: `file already exists: ${rawPath}` };
+        disk.set(rawPath, "");
+        emit("forge://fs_changed", { paths: [rawPath] });
+        return null;
+      }
+      case "fs_create_dir":
+        emit("forge://fs_changed", { paths: [rawPath] });
+        return null;
+      case "fs_rename": {
+        const from = String(a.from ?? "");
+        const to = String(a.to ?? "");
+        if (!disk.has(from)) notFound(`rename source missing: ${from}`);
+        disk.set(to, disk.get(from)!);
+        disk.delete(from);
+        emit("forge://fs_changed", { paths: [from, to] });
+        return null;
+      }
+      case "fs_delete": {
+        const permanent = Boolean(a.permanent);
+        const target = rawPath;
+        const keys = [...disk.keys()].filter((k) => k === target || k.startsWith(target + "/"));
+        if (keys.length === 0) notFound(`delete target missing: ${target}`);
+        // Mock trash succeeds unless the path is marked permanent-only.
+        if (target.includes("trash-unavailable") && !permanent) {
+          throw { code: "io", message: `could not move ${target} to the OS trash; confirm permanent delete` };
+        }
+        for (const k of keys) disk.delete(k);
+        emit("forge://fs_changed", { paths: [target] });
+        return null;
+      }
+      case "fs_copy": {
+        const from = String(a.from ?? "");
+        const to = String(a.to ?? "");
+        const keys = [...disk.keys()].filter((k) => k === from || k.startsWith(from + "/"));
+        if (keys.length === 0) notFound(`copy source missing: ${from}`);
+        for (const k of keys) disk.set(to + k.slice(from.length), disk.get(k)!);
+        emit("forge://fs_changed", { paths: [to] });
+        return null;
+      }
+      case "fs_write_file": {
+        const content = String(a.content ?? "");
+        const expected = a.expectedHash as string | null | undefined;
+        if (expected) {
+          const current = disk.get(rawPath);
+          if (current === undefined || hash(current) !== expected) {
+            hashMismatch(`disk content for ${rawPath} changed since it was opened`);
+          }
+        }
+        disk.set(rawPath, content);
+        emit("forge://fs_changed", { paths: [rawPath] });
+        return hash(content);
+      }
+      case "fs_reveal":
+        return null;
       case "create_session": {
         const info = {
           id: `s-${++callbackId}`,

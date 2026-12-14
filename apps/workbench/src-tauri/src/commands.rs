@@ -30,6 +30,13 @@ pub struct DirEntry {
     pub is_dir: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileText {
+    pub content: String,
+    pub hash: String,
+}
+
 fn resolve(root: &Path, path: &str) -> Result<PathBuf, ForgeError> {
     safe_join(root, path)
 }
@@ -61,6 +68,7 @@ pub fn workspace_root(state: State<'_, AppState>) -> String {
 
 #[tauri::command]
 pub fn fs_stat(state: State<'_, AppState>, path: String) -> Result<Stat, ForgeError> {
+    reject_forge_path(&path)?;
     let abs = resolve_dir(&state.root, &path)?;
     let meta =
         std::fs::metadata(&abs).map_err(|e| ForgeError::not_found(format!("stat {path}: {e}")))?;
@@ -72,6 +80,7 @@ pub fn fs_stat(state: State<'_, AppState>, path: String) -> Result<Stat, ForgeEr
 
 #[tauri::command]
 pub fn fs_read_dir(state: State<'_, AppState>, path: String) -> Result<Vec<DirEntry>, ForgeError> {
+    reject_forge_path(&path)?;
     let abs = resolve_dir(&state.root, &path)?;
     let mut out = Vec::new();
     for entry in std::fs::read_dir(&abs)
@@ -90,9 +99,41 @@ pub fn fs_read_dir(state: State<'_, AppState>, path: String) -> Result<Vec<DirEn
 }
 
 #[tauri::command]
-pub fn fs_read_file(state: State<'_, AppState>, path: String) -> Result<String, ForgeError> {
+pub fn fs_read_file(state: State<'_, AppState>, path: String) -> Result<FileText, ForgeError> {
+    reject_forge_path(&path)?;
     let abs = resolve(&state.root, &path)?;
-    std::fs::read_to_string(&abs).map_err(|e| ForgeError::io(format!("read {path}: {e}")))
+    let content =
+        std::fs::read_to_string(&abs).map_err(|e| ForgeError::io(format!("read {path}: {e}")))?;
+    let hash = forge_overlay::hash_content(&content);
+    Ok(FileText { content, hash })
+}
+
+/// `.forge/**` stays hidden from the workbench file provider; context docs are
+/// edited only in the Architecture & Context tab (spec 13 W4).
+pub fn reject_forge_path(path: &str) -> Result<(), ForgeError> {
+    let normalized = path.replace('\\', "/");
+    let lower = normalized.to_ascii_lowercase();
+    if lower == ".forge" || lower.starts_with(".forge/") {
+        return Err(ForgeError::protected_path(
+            "Edit project rules in the Architecture tab",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forge_paths_are_hidden_from_the_file_provider() {
+        for bad in [".forge", ".forge/rules.toml", ".FORGE/context/AGENTS.md"] {
+            let err = reject_forge_path(bad).unwrap_err();
+            assert_eq!(err.code, forge_protocol::ErrorCode::ProtectedPath);
+            assert!(err.message.contains("Architecture tab"));
+        }
+        assert!(reject_forge_path("src/main.ts").is_ok());
+    }
 }
 
 // ---------- protocol commands (same names/shapes as apps/desktop) ----------
@@ -318,6 +359,53 @@ pub async fn list_models(
     state.core.list_models(&args.provider_id).await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_create_file(
+    state: State<'_, AppState>,
+    args: FsCreateFileArgs,
+) -> Result<(), ForgeError> {
+    state.core.fs_create_file(&args.path).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_create_dir(
+    state: State<'_, AppState>,
+    args: FsCreateDirArgs,
+) -> Result<(), ForgeError> {
+    state.core.fs_create_dir(&args.path).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_rename(state: State<'_, AppState>, args: FsRenameArgs) -> Result<(), ForgeError> {
+    state.core.fs_rename(&args.from, &args.to).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_delete(state: State<'_, AppState>, args: FsDeleteArgs) -> Result<(), ForgeError> {
+    state.core.fs_delete(&args.path, args.permanent).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_copy(state: State<'_, AppState>, args: FsCopyArgs) -> Result<(), ForgeError> {
+    state.core.fs_copy(&args.from, &args.to).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_write_file(
+    state: State<'_, AppState>,
+    args: FsWriteFileArgs,
+) -> Result<String, ForgeError> {
+    state
+        .core
+        .fs_write_file(&args.path, &args.content, args.expected_hash.as_deref())
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn fs_reveal(state: State<'_, AppState>, args: FsRevealArgs) -> Result<(), ForgeError> {
+    state.core.fs_reveal(&args.path).await
+}
+
 macro_rules! handler {
     () => {
         tauri::generate_handler![
@@ -355,6 +443,13 @@ macro_rules! handler {
             clear_api_key,
             test_provider,
             list_models,
+            fs_create_file,
+            fs_create_dir,
+            fs_rename,
+            fs_delete,
+            fs_copy,
+            fs_write_file,
+            fs_reveal,
         ]
     };
 }

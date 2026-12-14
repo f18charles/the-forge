@@ -233,6 +233,27 @@ export function createMockBridge(): Bridge {
         { id: "zsh", name: "Zsh", path: "/bin/zsh", args: [] },
       ];
     },
+    async fsCreateFile(path: string) {
+      fileContents[path] = "";
+    },
+    async fsCreateDir(_path: string) {},
+    async fsRename(from: string, to: string) {
+      if (from in fileContents) {
+        fileContents[to] = fileContents[from];
+        delete fileContents[from];
+      }
+    },
+    async fsDelete(path: string) {
+      delete fileContents[path];
+    },
+    async fsCopy(from: string, to: string) {
+      if (from in fileContents) fileContents[to] = fileContents[from];
+    },
+    async fsWriteFile(path: string, content: string) {
+      fileContents[path] = content;
+      return hash(content);
+    },
+    async fsReveal(_path: string) {},
     async termOpen(label: string, command: string, profileId?: string) {
       const p: ProcessInfo = {
         id: `p-${Date.now()}`,
