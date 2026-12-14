@@ -93,6 +93,8 @@ pub struct ReorderContextFilesArgs {
 pub struct TermOpenArgs {
     pub label: String,
     pub command: String,
+    #[serde(default)]
+    pub profile_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -168,6 +170,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "reorder_context_files",
     "get_arch_graph",
     "term_open",
+    "list_shell_profiles",
     "term_input",
     "term_resize",
     "term_close",

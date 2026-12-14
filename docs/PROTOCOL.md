@@ -228,6 +228,8 @@ interface EditorSettings {
   wordWrap: boolean;
   defaultView: "edit" | "changes";
 }
+interface ShellProfile { id: string; name: string; path: string; args: string[] }
+interface TerminalSettings { defaultProfile: string }
 interface Settings {
   provider: string; // default provider id
   providers: ProviderConfig[];
@@ -239,6 +241,7 @@ interface Settings {
   approveShellCommands: boolean;
   protectedPaths: string[];
   editor: EditorSettings;
+  terminal: TerminalSettings;
   theme: "materialDark";
 }
 
@@ -283,7 +286,8 @@ with camelCase keys. All commands return `Result<T, ForgeError>`.
 | writeContextFile | { name, content } | void |
 | reorderContextFiles | { order: string[] } | ContextStatus |
 | getArchGraph | — | ArchGraph |
-| termOpen | { label, command } | ProcessInfo |
+| termOpen | { label, command, profileId? } | ProcessInfo |
+| listShellProfiles | — | ShellProfile[] |
 | termInput | { processId, data } | void |
 | termResize | { processId, cols, rows } | void |
 | termClose | { processId } | void |

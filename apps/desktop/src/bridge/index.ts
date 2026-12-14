@@ -13,6 +13,7 @@ import type {
   Role,
   SessionInfo,
   Settings,
+  ShellProfile,
   Snapshot,
 } from "@/types/protocol";
 import { createTauriBridge } from "./tauri";
@@ -37,7 +38,8 @@ export interface Bridge {
   writeContextFile(name: string, content: string): Promise<void>;
   reorderContextFiles(order: string[]): Promise<ContextStatus>;
   getArchGraph(): Promise<ArchGraph>;
-  termOpen(label: string, command: string): Promise<ProcessInfo>;
+  termOpen(label: string, command: string, profileId?: string): Promise<ProcessInfo>;
+  listShellProfiles(): Promise<ShellProfile[]>;
   termInput(processId: string, data: string): Promise<void>;
   termResize(processId: string, cols: number, rows: number): Promise<void>;
   termClose(processId: string): Promise<void>;

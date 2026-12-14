@@ -171,6 +171,15 @@ export interface ModelSettings {
   architect: ModelRef;
   builder: ModelRef;
 }
+export interface ShellProfile {
+  id: string;
+  name: string;
+  path: string;
+  args: string[];
+}
+export interface TerminalSettings {
+  defaultProfile: string;
+}
 export interface ModelInfo {
   id: string;
   name: string;
@@ -226,6 +235,7 @@ export interface Settings {
   approveShellCommands: boolean;
   protectedPaths: string[];
   editor: EditorSettings;
+  terminal: TerminalSettings;
   theme: "materialDark";
 }
 

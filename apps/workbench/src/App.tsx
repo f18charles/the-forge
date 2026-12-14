@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import TopBar from "@/components/layout/TopBar";
 import ResizeHandles from "@/components/layout/ResizeHandles";
 import SettingsPage from "@/components/settings/SettingsPage";
+import TerminalDrawer from "@/components/layout/TerminalDrawer";
 import { initBridge } from "@/store/subscribe";
 import { useAppStore } from "@/store/useAppStore";
 import { bootWorkbench } from "./workbench";
@@ -19,6 +20,7 @@ export default function App() {
   const mainTab = useAppStore((s) => s.mainTab);
   const setMainTab = useAppStore((s) => s.setMainTab);
   const projectRoot = useAppStore((s) => s.projectRoot);
+  const toggleTerminal = useAppStore((s) => s.toggleTerminal);
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -35,6 +37,18 @@ export default function App() {
       if (cleanup) cleanup();
     };
   }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key === "`") {
+        e.preventDefault();
+        toggleTerminal();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleTerminal]);
 
   useEffect(() => {
     if (mainTab === "files") {
@@ -94,6 +108,7 @@ export default function App() {
         </section>
       </div>
 
+      <TerminalDrawer />
       <div id="wb-status" className="wb-status" />
     </div>
   );

@@ -5,6 +5,7 @@ pub mod core;
 pub mod git;
 pub mod project;
 pub mod settings;
+pub mod shell_profiles;
 pub mod watcher;
 
 pub use core::Core;

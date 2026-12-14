@@ -227,7 +227,13 @@ export function createMockBridge(): Bridge {
     async getArchGraph() {
       return clone(snap.arch);
     },
-    async termOpen(label: string, command: string) {
+    async listShellProfiles() {
+      return [
+        { id: "bash", name: "Bash", path: "/bin/bash", args: [] },
+        { id: "zsh", name: "Zsh", path: "/bin/zsh", args: [] },
+      ];
+    },
+    async termOpen(label: string, command: string, profileId?: string) {
       const p: ProcessInfo = {
         id: `p-${Date.now()}`,
         label,

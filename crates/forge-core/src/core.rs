@@ -12,7 +12,7 @@ use forge_overlay::Overlay;
 use forge_protocol::{
     ArchGraph, Conflict, ConflictDecision, ConflictStatus, CoreEvent, DirEntry, ErrorItem,
     ErrorSource, FileContent, FileDiff, ForgeError, ForgeResult, ModelInfo, PendingFile,
-    ProviderTestResult, Role, SessionInfo, SessionState, Settings, Snapshot,
+    ProviderTestResult, Role, SessionInfo, SessionState, Settings, ShellProfile, Snapshot,
 };
 use forge_term::TermManager;
 use std::collections::HashMap;
@@ -64,6 +64,7 @@ impl Core {
 
     pub async fn open_project(self: &Arc<Self>, path: &str) -> ForgeResult<Snapshot> {
         let project = Project::open(path)?;
+        self.term.set_root(project.root.clone());
         let overlay = Arc::new(Mutex::new(project.overlay()));
         let index = Arc::new(Mutex::new(ProjectIndex::build(&project.root)));
         let rules = Arc::new(Rules::load(&project.root)?);
@@ -483,11 +484,33 @@ impl Core {
         Ok(graph)
     }
 
+    pub fn list_shell_profiles(&self) -> Vec<ShellProfile> {
+        crate::shell_profiles::list_shell_profiles()
+    }
+
     pub async fn term_open(
         &self,
         label: &str,
         command: &str,
+        profile_id: Option<&str>,
     ) -> ForgeResult<forge_protocol::ProcessInfo> {
+        if let Some(id) = profile_id {
+            let profile = crate::shell_profiles::find_profile(id)
+                .ok_or_else(|| ForgeError::not_found(format!("shell profile: {id}")))?;
+            return self.term.open_profile(label, &profile.path, &profile.args);
+        }
+        if command.is_empty() {
+            let default_id = self
+                .settings
+                .lock()
+                .unwrap()
+                .terminal
+                .default_profile
+                .clone();
+            if let Some(profile) = crate::shell_profiles::find_profile(&default_id) {
+                return self.term.open_profile(label, &profile.path, &profile.args);
+            }
+        }
         self.term.open(label, command)
     }
     pub async fn term_input(&self, id: &str, data: &str) -> ForgeResult<()> {

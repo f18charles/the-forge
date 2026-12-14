@@ -5,12 +5,12 @@ use crate::AppState;
 use forge_overlay::safe_join;
 use forge_protocol::{
     AcceptFileArgs, ArchGraph, ClearApiKeyArgs, Conflict, ConflictDecision, ContextStatus,
-    CreateSessionArgs, DirEntry as CoreDirEntry, FileContent, FileDiff, ForgeError,
-    ListDirArgs, ListModelsArgs, ModelInfo, OpenProjectArgs, PendingFile, ProcessInfo,
-    ProviderTestResult, ReadContextFileArgs, ReadFileArgs, ReorderContextFilesArgs,
-    ResolveConflictArgs, SaveSettingsArgs, SendPromptArgs, SessionIdArgs, SessionInfo,
-    SetApiKeyArgs, Settings, Snapshot, TermCloseArgs, TermInputArgs, TermOpenArgs,
-    TermResizeArgs, TestProviderArgs, UpdatePendingFileArgs, WriteContextFileArgs,
+    CreateSessionArgs, DirEntry as CoreDirEntry, FileContent, FileDiff, ForgeError, ListDirArgs,
+    ListModelsArgs, ModelInfo, OpenProjectArgs, PendingFile, ProcessInfo, ProviderTestResult,
+    ReadContextFileArgs, ReadFileArgs, ReorderContextFilesArgs, ResolveConflictArgs,
+    SaveSettingsArgs, SendPromptArgs, SessionIdArgs, SessionInfo, SetApiKeyArgs, Settings,
+    Snapshot, TermCloseArgs, TermInputArgs, TermOpenArgs, TermResizeArgs, TestProviderArgs,
+    UpdatePendingFileArgs, WriteContextFileArgs,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -62,9 +62,12 @@ pub fn workspace_root(state: State<'_, AppState>) -> String {
 #[tauri::command]
 pub fn fs_stat(state: State<'_, AppState>, path: String) -> Result<Stat, ForgeError> {
     let abs = resolve_dir(&state.root, &path)?;
-    let meta = std::fs::metadata(&abs)
-        .map_err(|e| ForgeError::not_found(format!("stat {path}: {e}")))?;
-    Ok(Stat { is_dir: meta.is_dir(), size: meta.len() })
+    let meta =
+        std::fs::metadata(&abs).map_err(|e| ForgeError::not_found(format!("stat {path}: {e}")))?;
+    Ok(Stat {
+        is_dir: meta.is_dir(),
+        size: meta.len(),
+    })
 }
 
 #[tauri::command]
@@ -165,7 +168,10 @@ pub async fn update_pending_file(
     state: State<'_, AppState>,
     args: UpdatePendingFileArgs,
 ) -> Result<PendingFile, ForgeError> {
-    state.core.update_pending_file(&args.path, &args.content).await
+    state
+        .core
+        .update_pending_file(&args.path, &args.content)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -206,7 +212,10 @@ pub async fn write_context_file(
     state: State<'_, AppState>,
     args: WriteContextFileArgs,
 ) -> Result<(), ForgeError> {
-    state.core.write_context_file(&args.name, &args.content).await
+    state
+        .core
+        .write_context_file(&args.name, &args.content)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -227,14 +236,14 @@ pub async fn term_open(
     state: State<'_, AppState>,
     args: TermOpenArgs,
 ) -> Result<ProcessInfo, ForgeError> {
-    state.core.term_open(&args.label, &args.command).await
+    state
+        .core
+        .term_open(&args.label, &args.command, args.profile_id.as_deref())
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn term_input(
-    state: State<'_, AppState>,
-    args: TermInputArgs,
-) -> Result<(), ForgeError> {
+pub async fn term_input(state: State<'_, AppState>, args: TermInputArgs) -> Result<(), ForgeError> {
     state.core.term_input(&args.process_id, &args.data).await
 }
 
@@ -243,15 +252,22 @@ pub async fn term_resize(
     state: State<'_, AppState>,
     args: TermResizeArgs,
 ) -> Result<(), ForgeError> {
-    state.core.term_resize(&args.process_id, args.cols, args.rows).await
+    state
+        .core
+        .term_resize(&args.process_id, args.cols, args.rows)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn term_close(
-    state: State<'_, AppState>,
-    args: TermCloseArgs,
-) -> Result<(), ForgeError> {
+pub async fn term_close(state: State<'_, AppState>, args: TermCloseArgs) -> Result<(), ForgeError> {
     state.core.term_close(&args.process_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn list_shell_profiles(
+    state: State<'_, AppState>,
+) -> Result<Vec<forge_protocol::ShellProfile>, ForgeError> {
+    Ok(state.core.list_shell_profiles())
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -288,7 +304,10 @@ pub async fn test_provider(
     state: State<'_, AppState>,
     args: TestProviderArgs,
 ) -> Result<ProviderTestResult, ForgeError> {
-    state.core.test_provider(&args.provider_id, &args.model_id).await
+    state
+        .core
+        .test_provider(&args.provider_id, &args.model_id)
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -329,6 +348,7 @@ macro_rules! handler {
             term_input,
             term_resize,
             term_close,
+            list_shell_profiles,
             get_settings,
             save_settings,
             set_api_key,
@@ -339,7 +359,7 @@ macro_rules! handler {
     };
 }
 
-pub fn handler<R: tauri::Runtime>(
-) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
+{
     handler!()
 }

@@ -304,6 +304,7 @@ export const settings: Settings = {
   approveShellCommands: true,
   protectedPaths: ["src/db/schema.ts"],
   editor: { fontSize: 13, wordWrap: false, defaultView: "changes" },
+  terminal: { defaultProfile: "" },
   theme: "materialDark",
 };
 

@@ -48,7 +48,10 @@ pub fn run() {
                     Ok(_) => {}
                     Err(e) => println!("FORGE_ERROR open_project: {}", e.message),
                 }
-                app.manage(AppState { core: core.clone(), root: root.clone() });
+                app.manage(AppState {
+                    core: core.clone(),
+                    root: root.clone(),
+                });
                 if std::env::var("FORGE_NATIVE_FRAME").as_deref() == Ok("1") {
                     if let Some(win) = app.get_webview_window("main") {
                         let _ = win.set_decorations(true);

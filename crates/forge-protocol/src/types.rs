@@ -437,6 +437,24 @@ impl ReasoningSettings {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ShellProfile {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalSettings {
+    /// Empty means the first detected profile.
+    #[serde(default)]
+    pub default_profile: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EditorSettings {
     pub font_size: u32,
     pub word_wrap: bool,
@@ -478,6 +496,8 @@ pub struct Settings {
     pub approve_shell_commands: bool,
     pub protected_paths: Vec<String>,
     pub editor: EditorSettings,
+    #[serde(default)]
+    pub terminal: TerminalSettings,
     pub theme: Theme,
 }
 
@@ -494,6 +514,7 @@ impl Default for Settings {
             approve_shell_commands: true,
             protected_paths: Vec::new(),
             editor: default_editor(),
+            terminal: TerminalSettings::default(),
             theme: Theme::MaterialDark,
         }
     }

@@ -70,3 +70,18 @@
   menu/status-bar clicks.
 - Playwright W1 tests: shell boots, tabs render, file survives tab switches,
   menus/gears/commands work, window controls render frameless.
+
+## W2 — Terminal and shell profiles
+
+- Terminal uses the xterm custom view (`TerminalDrawer`) backed by `forge-term`
+  through `termOpen/termInput/termResize/termClose` and `terminalOutput`;
+  output arriving before mount is buffered in `terminalBus` and replayed.
+- `forge-term::TermManager` now spawns shells in the project root, supports
+  `open_profile` (direct binary + args, no shell wrapper), and `Core::open_project`
+  updates the root.
+- `listShellProfiles` detects `/etc/shells` entries (Unix) and PowerShell, pwsh,
+  cmd, Git Bash + `wsl -l -q` distros (Windows), with injectable `FsProbe`
+  tests for both layouts. `TermOpenArgs.profileId` selects a profile;
+  `Settings.terminal.defaultProfile` picks the default (first profile when empty).
+- Workbench terminal header has a profile dropdown; Playwright covers default
+  profile, two tabs, resize, Ctrl+C input and pre-mount output replay.

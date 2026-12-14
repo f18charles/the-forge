@@ -107,4 +107,51 @@ test.describe.serial("Forge workbench shell (W1)", () => {
     expect(calls).toContain("get_snapshot");
     writeFileSync(`${SHOTS}w1-calls.json`, JSON.stringify(calls, null, 2));
   });
+
+  test("terminal: opens default profile, dropdown, two tabs, resize, Ctrl+C and replay", async ({ page }) => {
+    await boot(page);
+    await page.keyboard.press("Control+`");
+    await expect(page.getByTestId("terminal")).toBeVisible();
+    await expect(page.getByLabel("Shell profile")).toHaveValue("bash");
+
+    await page.getByTestId("terminal-new").click();
+    await expect(page.getByTestId("terminal-tab")).toHaveCount(1);
+    await expect(page.locator(".xterm")).toBeVisible();
+
+    // Resize observed by xterm -> term_resize command.
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.waitForTimeout(300);
+    // Typing and Ctrl+C reach term_input.
+    await page.locator(".xterm-screen").click();
+    await page.keyboard.type("echo hi");
+    await page.keyboard.press("Control+c");
+    await page.waitForTimeout(200);
+
+    // Second shell tab with explicit profile id.
+    await page.getByLabel("Shell profile").selectOption("zsh");
+    await page.getByTestId("terminal-new").click();
+    await expect(page.getByTestId("terminal-tab")).toHaveCount(2);
+
+    const calls = await page.evaluate(() =>
+      (window as any).__FORGE_MOCK__.calls.map((c: any) => ({ cmd: c.cmd, args: c.args })),
+    );
+    const opens = calls.filter((c: any) => c.cmd === "term_open");
+    expect(opens.length).toBe(2);
+    expect((opens[0].args.args ?? opens[0].args).profileId).toBe("bash");
+    expect((opens[1].args.args ?? opens[1].args).profileId).toBe("zsh");
+    expect(calls.some((c: any) => c.cmd === "term_resize")).toBe(true);
+    expect(calls.some((c: any) => c.cmd === "term_input" && (c.args.args ?? c.args).data.includes("\u0003"))).toBe(true);
+
+    // Close the terminal drawer, emit output while unmounted, reopen -> replay.
+    await page.keyboard.press("Control+`");
+    await expect(page.getByTestId("terminal")).toHaveCount(0);
+    await page.evaluate(() => {
+      const mock = (window as any).__FORGE_MOCK__;
+      mock.emit("forge://terminal_output", { processId: mock.lastTerminalId, data: "REPLAY_ME" });
+    });
+    await page.keyboard.press("Control+`");
+    await expect(page.getByTestId("terminal")).toBeVisible();
+    await expect(page.locator(".xterm")).toContainText("REPLAY_ME", { timeout: 5000 });
+    await page.screenshot({ path: `${SHOTS}12-terminal.png` });
+  });
 });

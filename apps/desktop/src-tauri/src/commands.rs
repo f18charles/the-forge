@@ -148,7 +148,10 @@ pub async fn term_open(
     state: State<'_, AppState>,
     args: TermOpenArgs,
 ) -> Result<ProcessInfo, ForgeError> {
-    state.core.term_open(&args.label, &args.command).await
+    state
+        .core
+        .term_open(&args.label, &args.command, args.profile_id.as_deref())
+        .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -170,6 +173,13 @@ pub async fn term_resize(
 #[tauri::command(rename_all = "camelCase")]
 pub async fn term_close(state: State<'_, AppState>, args: TermCloseArgs) -> Result<(), ForgeError> {
     state.core.term_close(&args.process_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn list_shell_profiles(
+    state: State<'_, AppState>,
+) -> Result<Vec<forge_protocol::ShellProfile>, ForgeError> {
+    Ok(state.core.list_shell_profiles())
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -244,6 +254,7 @@ macro_rules! handler {
             term_input,
             term_resize,
             term_close,
+            list_shell_profiles,
             get_settings,
             save_settings,
             set_api_key,

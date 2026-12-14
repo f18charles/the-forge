@@ -30,6 +30,7 @@ export function installMockTauri(): void {
   let callbackId = 0;
   let eventIdSeq = 0;
   let failNextAccept = false;
+  let lastTerminalId = "";
 
   const hash = (text: string): string => {
     let h = 0x811c9dc5;
@@ -81,6 +82,7 @@ export function installMockTauri(): void {
     approveShellCommands: true,
     protectedPaths: [],
     editor: { fontSize: 13, wordWrap: false, defaultView: "changes" },
+    terminal: { defaultProfile: "" },
     theme: "materialDark",
   };
 
@@ -325,20 +327,43 @@ export function installMockTauri(): void {
         return { ok: true, latencyMs: 12 };
       case "list_models":
         return clone(settings.providers[0].models);
-      case "term_open":
-        return {
+      case "list_shell_profiles":
+        return [
+          { id: "bash", name: "Bash", path: "/bin/bash", args: [] },
+          { id: "zsh", name: "Zsh", path: "/bin/zsh", args: [] },
+        ];
+      case "term_open": {
+        const info = {
           id: `term-${++callbackId}`,
           label: String(a.label ?? "shell"),
-          command: String(a.command ?? ""),
+          command: String(a.profileId ?? a.command ?? ""),
           state: "running",
           port: null,
           errorCount: 0,
           startedAt: now(),
         };
-      case "term_input":
-      case "term_resize":
-      case "term_close":
+        lastTerminalId = info.id;
+        snap.processes = [...snap.processes, info];
+        emit("forge://process_updated", info);
+        return info;
+      }
+      case "term_input": {
+        emit("forge://terminal_output", {
+          processId: a.processId,
+          data: String(a.data ?? "") === "\u0003" ? "^C\r\n" : `echo:${String(a.data ?? "")}`,
+        });
         return null;
+      }
+      case "term_resize":
+        return null;
+      case "term_close": {
+        const proc = snap.processes.find((p: any) => p.id === a.processId);
+        if (proc) {
+          proc.state = "exited";
+          emit("forge://process_updated", proc);
+        }
+        return null;
+      }
       default:
         throw { code: "invalid", message: `unmocked command: ${cmd}` };
     }
@@ -372,6 +397,9 @@ export function installMockTauri(): void {
     staged,
     hash,
     emit,
+    get lastTerminalId() {
+      return lastTerminalId;
+    },
     reset: () => {
       staged.clear();
       failNextAccept = false;
