@@ -96,7 +96,7 @@ fn restore(root: &Path, before: &RuleSnapshot, after: &RuleSnapshot) {
 pub fn guard_after_command(
     root: &Path,
     before: &RuleSnapshot,
-    mut audit: Option<&mut AuditLog>,
+    audit: Option<&mut AuditLog>,
 ) -> Option<Conflict> {
     let after = snapshot(root);
     let paths = changed_paths(before, &after);
@@ -110,7 +110,7 @@ pub fn guard_after_command(
         diffs.push(diff_text(path, old, new));
     }
     restore(root, before, &after);
-    if let Some(a) = audit.as_deref_mut() {
+    if let Some(a) = audit {
         let _ = a.append(
             None,
             AuditKind::RulesModified,
