@@ -9,15 +9,19 @@ Base: `main` (spec 10 spike merged as PR #2)
 | Spec 11 item | State | Evidence |
 |---|---|---|
 | 1. Windows production measurements | **Blocked** — no Windows machine in this session | `scripts/measure-windows.ps1` now runs `-Runs 3`, reports private working set for the app + every `msedgewebview2.exe` descendant, plain working set for comparison, process list, cold start. Not executed. |
-| 2. Ubuntu evidence via CI | **Implemented, not yet run** | New `ubuntu-evidence` job in `.github/workflows/workbench-spike.yml` builds the release bundle, probes the four WebKitGTK modes, runs 60 s idle measurement under Xvfb, screenshots the root window, uploads logs/numbers/screenshot/`.deb`/AppImage. `scripts/measure-linux.sh` now reports PSS (limit number) + RSS. |
-| 3. Check 3/Check 1 behaviours in a browser engine | **Done** | Playwright + mocked Tauri IPC. 6/6 tests pass on Chrome 158 headless. Screenshots in `docs/spike-screenshots/`. |
+| 2. Ubuntu evidence via CI | **Done — run 49245095727 passed** | Release bundle booted under Xvfb with **no WebKitGTK workaround**. Cold start 2869 ms (4148 ms first probe); idle **718.1 MB PSS** vs 500 MB limit; `.deb` 5.4 MiB; AppImage 85.1 MiB; build 197 s. Screenshot + raw logs in `docs/spike-screenshots/` and `docs/spike-evidence/`. |
+| 3. Check 3/Check 1 behaviours in a browser engine | **Done** | Playwright + mocked Tauri IPC. 6/6 tests pass locally (Chrome 158) and in CI against the production `vite preview` bundle. Screenshots in `docs/spike-screenshots/`. |
 | 4. Check 2 terminal | **Not done** | No terminal backend/view; see "Does not work". |
-| 5. Report | **Done** | `docs/SPIKE_REPORT.md` updated: measurements table, per-check/per-OS status, workarounds, risks, **INCONCLUSIVE — evidence pending** verdict. |
+| 5. Report | **Done** | `docs/SPIKE_REPORT.md` updated: real Ubuntu measurements, per-check/per-OS status, workarounds, risks, **NO-GO for Option B → Option C** verdict. |
 
 ## What works
 
 - The workbench boots in a real Chromium browser engine from the Vite
-  dev/preview pipeline, with the mocked IPC layer.
+  dev/preview pipeline and from the production bundle, with the mocked IPC
+  layer.
+- The **release Tauri app boots and renders under WebKitGTK/Xvfb** with no
+  `WEBKIT_DISABLE_*` workaround; cold start 2869 ms.
+- The Ubuntu `.deb` and AppImage build (197 s) and are uploaded by CI.
 - Explorer, file open, `Ctrl+P` Quick Open, `Ctrl+Shift+P` command palette,
   Problems/Output panel tabs all render.
 - Agents → File View tab switching keeps the open editor mounted and its
@@ -28,23 +32,26 @@ Base: `main` (spec 10 spike merged as PR #2)
   and writes nothing.
 - Extension host, editor and TextMate workers load in Chromium with no page
   errors.
-- The release measurement tooling is ready for both OSes: Windows private
-  working set, Linux PSS, three-run Windows mode, WebKit workaround probe,
-  screenshots, CI artifacts.
+- The release measurement tooling works: Linux PSS + screenshot + WebKit
+  workaround probe in CI; Windows private working set + three-run mode ready
+  to run.
 - `pnpm --filter workbench build:ui` typechecks and builds.
 - Rust overlay tests (3/3) were green in the prior pass; Check 3 semantics are
   unchanged in this pass.
 
 ## What does not work / is unproven
 
-- **No Tauri launch was measured here.** This host lacks `gdk-3.0` /
+- **Local Tauri build is impossible.** This host lacks `gdk-3.0` /
   `webkit2gtk-4.1` development `.pc` files and has no passwordless sudo, so
   `cargo test -p forge-workbench` fails in `gdk-sys`'s build script. Runtime
-  libraries exist; headers do not.
+  libraries exist; headers do not. CI builds and launches the real Tauri app.
 - **No Windows measurements.** The installer/build and `0x800700AA` first-
   launch investigation still need a clean Windows login.
-- **CI job has not run.** The numbers, screenshot and bundle exist only as
-  workflow definitions until it is pushed.
+- **Idle RAM fails the limit on Ubuntu: 718.1 MB PSS vs 500 MB (+43.6 %).**
+  This is past spec 10's +30 % fallback threshold and is the reason for the
+  Option C recommendation.
+- Cold start is borderline: 2869 ms measured, 4148 ms on the first boot. Three
+  runs are still needed.
 - **Check 2 terminal** is still missing: no `term_open`/`term_input`/
   `term_resize`/`term_close` bridge, no xterm panel, no output replay.
 - **Check 4 LSP/DAP** skipped on purpose.
@@ -54,11 +61,13 @@ Base: `main` (spec 10 spike merged as PR #2)
 - The hash-mismatch UI test simulates the backend rejection; it does not edit
   the staged side inside the running diff editor.
 - Offline behaviour and TypeScript language features are unproven.
-- Chromium is not WebView2/WebKitGTK; UI results do not prove the Tauri webviews.
+- Chromium is not WebView2/WebKitGTK; UI results do not prove the Tauri
+  webviews. Ubuntu/WebKitGTK render is proven only by the CI screenshot.
 
 ## State of the application
 
-The spike remains a **thin, additive shell**, not a product:
+The spike remains a **thin, additive shell**, not a product, and spec 10's
+decision rule now points away from extending it:
 
 - `apps/workbench` boots the VS Code workbench as a library in Custom Views
   mode, with Agents / File View / Architecture tabs and a review dock.
@@ -67,9 +76,9 @@ The spike remains a **thin, additive shell**, not a product:
 - `apps/desktop` is untouched, as required.
 - Trust rules hold at the tested boundary: staged bytes stay in memory until
   Accept; the reviewed hash is enforced; rejected files leave no trace.
-- The window is unverified inside a Tauri webview, terminal/LSP/DAP are absent,
-  and packaging is only proven by the existing Windows dev boot and the prior
-  Rust tests.
+- The window is verified on Ubuntu/WebKitGTK and unverified on Windows
+  release; terminal/LSP/DAP are absent. Idle memory is over budget, so the
+  recommended path is Option C (VS Code extension shell) with this Rust core.
 
 ## Proof commands run
 
@@ -82,20 +91,21 @@ cargo test -p forge-workbench
 # blocked locally: gdk-3.0.pc / webkit2gtk-4.1.pc missing (build script)
 ```
 
-CI (on push):
+CI run 49245095727 (both jobs green):
 
-```bash
-# ubuntu-evidence: bundle + Xvfb + measure + screenshot + artifacts
-# browser-evidence: Playwright Chromium + screenshots/traces
+```text
+ubuntu-evidence  5m41s
+cold_start_ms=2869  forge_reported_ready_ms=1953
+idle_pss_mb=718.1   idle_rss_mb=931.2   process_count=3
+winning_mode=none   build_seconds=197
+browser-evidence  passed (production bundle, Playwright Chromium)
 ```
 
 ## Next actions
 
-1. Push the branch and watch the two `workbench-spike` jobs; attach the
-   artifacts to the report and replace "pending CI" with real numbers.
-2. On a clean Windows login, run the installed release exe twice, then
-   `scripts/measure-windows.ps1 -Runs 3 -Exe <installed exe> -Workspace <project>`.
-3. Walk `docs/SPIKE_CHECKLIST.md` on Ubuntu 22.04/24.04 and Windows.
-4. Decide with spec 10's rule. Above +30 % miss on a limit with no fix → Option C.
-5. If the decision is GO/GO WITH CONDITIONS, schedule Check 2 (terminal
-   fallback) before P2.
+1. Re-run `ubuntu-evidence` twice to confirm PSS/cold-start variance and run
+   `scripts/measure-windows.ps1 -Runs 3` on a clean Windows login for the record.
+2. Adopt Option C per spec 10: VS Code extension shell, reusing the overlay /
+   hash / review core. Do not spend the Check 2 time box on Option B.
+3. Walk `docs/SPIKE_CHECKLIST.md` on Ubuntu 22.04/24.04 and Windows only to
+   close residual Check 1/3 gaps.

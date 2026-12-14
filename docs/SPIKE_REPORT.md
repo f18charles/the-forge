@@ -3,13 +3,12 @@
 Branch `spike/workbench-evidence` (continues `spike/workbench`). Throwaway
 code; this report is the product.
 
-Environment used for this pass: Linux (Ubuntu-class host), no interactive
+Environment used for this pass: Linux (Ubuntu-class host) with no interactive
 desktop, no passwordless `sudo`, and no Tauri system headers (`gdk-3.0` /
 `webkit2gtk-4.1` `.pc` files are missing), so the Tauri binary cannot be built
-or launched on this machine. Windows has no machine in this session. Numbers
-that need a real launch are marked **not measured**; the Ubuntu CI job added in
-this pass will produce them on a runner. That is why the verdict remains
-**INCONCLUSIVE — evidence pending**.
+or launched on the local machine. Windows has no machine in this session. The
+Ubuntu numbers come from GitHub Actions (`ubuntu-latest`, Xvfb, release
+bundle); the Windows numbers are still **not measured**.
 
 ## Pinned versions
 
@@ -27,11 +26,22 @@ with no fix triggers the Option C fallback (spec 10).
 
 | Metric | Limit | Windows release | Ubuntu CI (WebKitGTK) | Chromium (Playwright) |
 |---|---|---|---|---|
-| Cold start, launch → `FORGE_READY` | ≤ 4 s | **not measured** — no Windows machine | **pending CI run** (`scripts/linux-evidence.sh`) | not comparable (Vite dev server, mocked IPC) |
-| Idle RAM | ≤ 500 MB PSS | **not measured** — script now reports private working set | **pending CI run** — PSS summed over app + WebKit children | n/a |
-| Installer size | record | not measured | **pending CI run** — `.deb`/AppImage uploaded | n/a |
-| Build time | record | not measured | **pending CI run** — `build.txt` | n/a |
-| Runs | 3 | script supports `-Runs 3` | one CI run; re-run the job for more | n/a |
+| Cold start, launch → `FORGE_READY` | ≤ 4 s | **not measured** — no Windows machine | **2869 ms** on the measured 60 s run; **4148 ms** on the first probe boot in the same job | not comparable (mocked IPC, browser engine) |
+| Idle RAM | ≤ 500 MB PSS | **not measured** — script reports private working set | **718.1 MB PSS** (931.2 MB RSS) — **FAIL, +43.6 %** | n/a |
+| Installer size | record | not measured | `.deb` 5,709,754 B (5.4 MiB); AppImage 89,197,048 B (85.1 MiB) | n/a |
+| Build time | record | not measured | 197 s (release bundle, cold cache) | n/a |
+| Runs | 3 | script supports `-Runs 3` | 1 probe + 1 full run (run 49245095727) | 6/6 specs, local and CI |
+
+Ubuntu CI run 49245095727 (2026-12-14) reached `FORGE_READY` with **no
+WebKitGTK workaround**. Process breakdown after 60 s idle:
+`forge-workbench` 98.7 MB PSS, `WebKitNetworkProcess` 26.3 MB,
+`WebKitWebProcess` 610.3 MB. The window rendered the shell, explorer, README
+and panel: `docs/spike-screenshots/07-ubuntu-webkitgtk.png`.
+
+The cold start is borderline: the first boot in the job took 4148 ms, the
+measured boot 2869 ms. That needs three runs before it is called a pass, but it
+does not change the decision because the RAM limit already fails. Raw evidence:
+`docs/spike-evidence/ubuntu-49245095727-*.txt`.
 
 What is in place now:
 
@@ -57,11 +67,14 @@ What is in place now:
 
 ## Check 1 — workbench runs in Tauri on both OSes (blocker)
 
-Status: **boots on Windows (dev, prior pass); UI behaviours now proven in
-Chromium; Tauri release launch still unmeasured on both OSes.**
+Status: **boots on Windows (dev, prior pass); boots and renders on Ubuntu
+(release, CI); UI behaviours proven in Chromium; WebView2/WebKitGTK UI
+behaviours still unmeasured.**
 
 Playwright (Chrome 158 headless, mocked `invoke` backed by the command
-semantics in `src-tauri/src/commands.rs`) proves in a real browser engine:
+semantics in `src-tauri/src/commands.rs`; locally against the dev server and in
+CI against the production `vite preview` bundle) proves in a real browser
+engine:
 
 - workbench boots, explorer lists the workspace, `AGENTS.md` opens with text;
 - `Ctrl+P` opens Quick Open and finds `main.ts`;
@@ -73,18 +86,20 @@ semantics in `src-tauri/src/commands.rs`) proves in a real browser engine:
 Screenshots: `docs/spike-screenshots/01-workbench.png` through
 `04-tab-survival.png`. Evidence JSON: `docs/spike-screenshots/diff-worker.json`.
 Chromium is **not** WebView2 or WebKitGTK: these results do not prove Tauri
-rendering or worker loading in those engines.
+rendering or worker loading in those engines. The Ubuntu screenshot
+`07-ubuntu-webkitgtk.png` proves the window renders under WebKitGTK; keyboard
+and panel behaviours there still need the manual checklist.
 
 | Item | Windows | Ubuntu |
 |---|---|---|
-| App starts, explorer shows project, file opens with colors | dev boot confirmed earlier; release unmeasured | **pending CI** |
+| App starts, explorer shows project, file opens with colors | dev boot confirmed earlier; release unmeasured | **release boot + screenshot pass** (Xvfb) |
 | Ctrl+P / Ctrl+Shift+P | **Chromium pass**; WebView2 unmeasured | **Chromium pass**; WebKitGTK unmeasured |
-| Problems / Output tabs | **Chromium pass** | **Chromium pass** |
+| Problems / Output tabs | **Chromium pass** | **Chromium pass**; visible in screenshot |
 | Offline (workers + WASM from bundle) | not measured | not measured |
-| Extension host starts clean | no startup error in stdout (prior pass) | **pending CI** |
-| Idle RAM ≤ 500 MB | not measured | **pending CI** |
-| Cold start ≤ 4 s | 5034 ms in dev mode (not the limit benchmark) | **pending CI** |
-| Installer sizes / build time | not measured | **pending CI** |
+| Extension host starts clean | no startup error in stdout (prior pass) | no boot error in captured stdout |
+| Idle RAM ≤ 500 MB | not measured | **FAIL — 718.1 MB PSS** |
+| Cold start ≤ 4 s | 5034 ms in dev mode (not the limit benchmark) | **2869 ms** measured run; **4148 ms** first probe |
+| Installer sizes / build time | not measured | `.deb` 5.4 MiB, AppImage 85.1 MiB, 197 s build |
 
 CSP used (final, in `src-tauri/tauri.conf.json`):
 `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'
@@ -235,11 +250,13 @@ behind the Tauri custom protocol.
 
 - Windows release startup (`0x800700AA`) is unverified; a failure there is a
   blocker, not a footnote.
-- The Ubuntu CI job has not run yet. A blank Xvfb window, WebKit sandbox or
-  missing GBM would turn the Ubuntu evidence red; the workaround probe records
-  which flag is needed.
-- PSS and cold start are still unknown; if either misses by more than 30 % with
-  no fix, spec 10's rule points to Option C.
+- The Ubuntu RAM result is a single CI run on `ubuntu-latest`; repeat it to
+  confirm the 718 MB PSS. The gap to the 650 MB fallback threshold is 68 MB, so
+  normal variance is unlikely to change the decision.
+- Cold start is borderline: 2869 ms measured, 4148 ms on the first boot in the
+  same job. Three runs are needed to call it a pass.
+- WebKitGTK memory may differ from WebView2, but Ubuntu is a required target;
+  a Windows-only pass would not rescue Option B.
 - `@vscode/diff` `worker.js?esm` under WebKitGTK is unverified (not loaded on
   the current diff path).
 - Check 2 (terminal) is a product gap; the workbench cannot host a terminal yet.
@@ -248,23 +265,35 @@ behind the Tauri custom protocol.
 
 ## Verdict
 
-**INCONCLUSIVE — evidence pending.** Not a GO, not a NO-GO.
+**NO-GO for Option B (VS Code workbench inside Tauri); fall back to Option C
+(VS Code extension shell).**
 
-The integration questions answered so far are positive: the workbench boots as
-a library, Custom Views attaches the parts, the build pipeline (Vite + WASM +
-workers + CSP) produces a bundle, and the overlay review path works end-to-end
-in Rust and in a real browser engine without weakening the trust rules.
+The Ubuntu release build reached `FORGE_READY` and rendered correctly with no
+WebKitGTK workaround. Cold start is acceptable (2869 ms against 4 s, with one
+4148 ms first boot). Idle memory is not: **718.1 MB PSS against a 500 MB
+limit (+43.6 %)**, past spec 10's +30 % fallback threshold, with no fix
+demonstrated. The DOM-heavy workbench plus its WebKit processes is the cost;
+nothing in this spike brings it near the budget.
 
-What decides the verdict, in order:
+Positive findings still stand: the workbench boots as a library, Custom Views
+attaches the parts, the build pipeline (Vite + WASM + workers + CSP) produces a
+bundle, and the overlay review path works end-to-end in Rust and in a real
+browser engine without weakening the trust rules. Those findings transfer to
+Option C, where VS Code supplies the editor shell and the Rust core integrates
+through file providers.
 
-1. Run the `ubuntu-evidence` CI job and record `cold_start_ms`,
-   `idle_pss_mb`, the winning WebKit workaround, the screenshot, `.deb` size
-   and build time. If the window is blank or the numbers miss, fix or fall
-   back.
-2. Run `scripts/measure-windows.ps1 -Runs 3` against the **installed release**
-   build on a clean Windows login; record private working set, cold start,
-   installer size and build time. Confirm first and second launch.
-3. Run `docs/SPIKE_CHECKLIST.md` by hand on Ubuntu 22.04/24.04 and Windows.
-4. Only then apply spec 10's decision rule (GO / GO WITH CONDITIONS / NO-GO).
-   A > 30 % miss on either limit without a fix means Option C (VS Code
-   extension shell).
+Windows is still unmeasured, and the Ubuntu run should be repeated. Neither is
+likely to overturn the decision unless a structural memory fix brings idle PSS
+below 650 MB. If the team wants to challenge the 500 MB budget itself, that is
+a product decision, not a spike result.
+
+Next actions:
+
+1. Re-run `ubuntu-evidence` twice to confirm PSS and cold-start variance, and
+   run `scripts/measure-windows.ps1 -Runs 3` on a clean Windows login for the
+   record.
+2. Keep the trust-path work (overlay, hash check, review flow) as the core for
+   Option C.
+3. Run `docs/SPIKE_CHECKLIST.md` by hand on Ubuntu 22.04/24.04 and Windows
+   only to close residual Check 1/3 gaps.
+4. Do not spend the Check 2 terminal time box on Option B.
