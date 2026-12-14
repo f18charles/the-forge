@@ -170,18 +170,33 @@ pub fn get_api_key(provider_id: &str) -> Option<String> {
     entry.get_password().ok().filter(|k| !k.is_empty())
 }
 
+/// Keychain failure text with the OS-specific fix so the UI can show it as-is.
+pub fn keyring_unavailable_message(detail: &str) -> String {
+    if cfg!(target_os = "windows") {
+        format!(
+            "OS keychain unavailable: {detail}. Fix: check Windows Credential Manager is running, then retry."
+        )
+    } else if cfg!(target_os = "linux") {
+        format!(
+            "OS keychain unavailable: {detail}. Fix: start a keyring such as gnome-keyring-daemon --start --components=secrets inside a D-Bus session (or enrol an encrypted-file fallback in Settings)."
+        )
+    } else {
+        format!("OS keychain unavailable: {detail}. Fix: unlock the system keychain, then retry.")
+    }
+}
+
 pub fn set_api_key(provider_id: &str, key: &str) -> ForgeResult<()> {
     let entry = keyring::Entry::new(SERVICE, &user_for(provider_id))
-        .map_err(|e| ForgeError::internal(format!("keyring: {e}")))?;
+        .map_err(|e| ForgeError::internal(keyring_unavailable_message(&e.to_string())))?;
     entry
         .set_password(key)
-        .map_err(|e| ForgeError::internal(format!("keyring set: {e}")))?;
+        .map_err(|e| ForgeError::internal(keyring_unavailable_message(&e.to_string())))?;
     Ok(())
 }
 
 pub fn clear_api_key(provider_id: &str) -> ForgeResult<()> {
     let entry = keyring::Entry::new(SERVICE, &user_for(provider_id))
-        .map_err(|e| ForgeError::internal(format!("keyring: {e}")))?;
+        .map_err(|e| ForgeError::internal(keyring_unavailable_message(&e.to_string())))?;
     let _ = entry.delete_credential();
     Ok(())
 }
@@ -270,6 +285,18 @@ mod tests {
         let s: Settings = serde_json::from_value(v).unwrap();
         assert_eq!(s.provider, "deepseek");
         assert_eq!(s.models.architect.provider, "deepseek");
+    }
+
+    #[test]
+    fn keyring_errors_include_a_fix() {
+        let msg = keyring_unavailable_message("no secret service");
+        assert!(msg.contains("no secret service"));
+        assert!(msg.contains("Fix:"));
+        assert!(
+            msg.contains("keyring")
+                || msg.contains("Credential Manager")
+                || msg.contains("keychain")
+        );
     }
 
     #[test]

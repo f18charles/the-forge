@@ -34,3 +34,20 @@
   expects `[[files]]`; corrected so new projects actually load context files.
 - `scripts/check.mjs` runs check-case, cargo fmt/clippy/test, tsc for both UIs,
   desktop unit tests, workbench UI build and Playwright in order.
+
+## Spec 14 §4 — OS-specific risks
+
+- **Keychain**: keyring errors now carry the OS-specific fix text (Linux:
+  start `gnome-keyring-daemon` in a D-Bus session; Windows: check Credential
+  Manager). The opt-in encrypted-file fallback is **not built yet** — noted as
+  a known issue; `pnpm doctor` checks Secret Service availability and fails
+  with the fix command.
+- **Webview**: `FORGE_WEBKIT_COMPAT=1` sets `WEBKIT_DISABLE_DMABUF_RENDERER=1`
+  and `WEBKIT_DISABLE_COMPOSITING_MODE=1` before Tauri starts. WebView2/missing
+  runtime is checked by `pnpm doctor`; `FORGE_NATIVE_FRAME=1` keeps the native
+  frame.
+- **Paths**: drive letters, UNC prefixes, reserved Windows names and trailing
+  dots/spaces rejected by `safe_join` on every OS (tested).
+- **File watching**: `pnpm doctor` warns when `fs.inotify.max_user_watches` is
+  low on Linux.
+- **Shell profiles / trash / reveal** are implemented and tested in W2/W3.
