@@ -43,7 +43,7 @@ for (const [name, cmd, args] of steps) {
     cwd: ROOT,
     stdio: "inherit",
     env: process.env,
-    shell: false,
+    shell: isWin,
   });
   const ok = r.status === 0;
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
