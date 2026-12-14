@@ -11,7 +11,9 @@
     "check-case": "node scripts/check-case.mjs",
     "doctor": "node scripts/doctor.mjs",
     "check": "node scripts/check.mjs",
-    "check:os": "node scripts/check.mjs --record"
+    "check:os": "node scripts/check.mjs --record",
+    "record": "node scripts/record-platform.mjs",
+    "switch:out": "node scripts/switch-out.mjs"
   },
   "engines": {
     "node": ">=20",
