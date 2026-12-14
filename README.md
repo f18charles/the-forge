@@ -33,3 +33,34 @@ pnpm install
 pnpm dev            # full desktop app (Tauri + UI)
 pnpm ui             # browser-only UI with mock bridge
 cargo test --workspace
+## Switching machines (Ubuntu ↔ Windows 11)
+
+The same repeatable routine is used every time you move between machines
+(spec 14 §6). The switch itself is a test: a fresh checkout on the other OS
+must set up, build, run and pass the checklist with no hand-holding.
+
+1. **On the machine you are leaving:** run `pnpm check:os`, commit, then
+   **push** (`git push`; the agent environment cannot push for you). Note
+   unverified items with `pnpm switch:out`, which prints unpushed commits,
+   dirty files and the matrix rows unverified on the other OS.
+2. **On the other machine:** clone/pull, run the setup script
+   (`bash scripts/setup-ubuntu.sh` or
+   `pwsh -ExecutionPolicy Bypass -File scripts\setup-windows.ps1`), then:
+
+   ```bash
+   pnpm doctor        # toolchain + OS prerequisites, exact fix per failure
+   pnpm install
+   pnpm check:os      # same checks as CI, records the auto row
+   pnpm dev
+   ```
+
+   Walk `docs/MANUAL_CHECKLIST.md` for the items marked `⬜` for this OS and
+   record each result: `pnpm record <item> pass "note"` or
+   `pnpm record <item> fail "note"`.
+3. **Fix OS-specific failures on the current OS**, add a regression test,
+   commit, and let `docs/PLATFORM_MATRIX.md` show the other OS as `⬜` again for
+   those items.
+
+Useful environment switches: `FORGE_NATIVE_FRAME=1` (native window frame) and
+`FORGE_WEBKIT_COMPAT=1` (sets the WebKitGTK compositing/dmabuf workarounds
+before the window starts).
