@@ -26,22 +26,23 @@ with no fix triggers the Option C fallback (spec 10).
 
 | Metric | Limit | Windows release | Ubuntu CI (WebKitGTK) | Chromium (Playwright) |
 |---|---|---|---|---|
-| Cold start, launch → `FORGE_READY` | ≤ 4 s | **not measured** — no Windows machine | **2869 ms** on the measured 60 s run; **4148 ms** on the first probe boot in the same job | not comparable (mocked IPC, browser engine) |
-| Idle RAM | ≤ 500 MB PSS | **not measured** — script reports private working set | **718.1 MB PSS** (931.2 MB RSS) — **FAIL, +43.6 %** | n/a |
+| Cold start, launch → `FORGE_READY` | ≤ 4 s | **not measured** — no Windows machine | **2869 ms / 2885 ms** on two measured runs; probe boots 4148 ms / 3302 ms | not comparable (mocked IPC, browser engine) |
+| Idle RAM | ≤ 500 MB PSS | **not measured** — script reports private working set | **718.1 / 723.9 MB PSS** (931.2 / 937.1 MB RSS) — **FAIL, +43.6 % / +44.8 %** | n/a |
 | Installer size | record | not measured | `.deb` 5,709,754 B (5.4 MiB); AppImage 89,197,048 B (85.1 MiB) | n/a |
 | Build time | record | not measured | 197 s (release bundle, cold cache) | n/a |
-| Runs | 3 | script supports `-Runs 3` | 1 probe + 1 full run (run 49245095727) | 6/6 specs, local and CI |
+| Runs | 3 | script supports `-Runs 3` | 2 probes + 2 full runs (49245095727, 49246368463) | 6/6 specs, local and CI |
 
-Ubuntu CI run 49245095727 (2026-12-14) reached `FORGE_READY` with **no
-WebKitGTK workaround**. Process breakdown after 60 s idle:
-`forge-workbench` 98.7 MB PSS, `WebKitNetworkProcess` 26.3 MB,
-`WebKitWebProcess` 610.3 MB. The window rendered the shell, explorer, README
-and panel: `docs/spike-screenshots/07-ubuntu-webkitgtk.png`.
+Two Ubuntu CI runs (49245095727, 49246368463, both 2026-12-14) reached
+`FORGE_READY` with **no WebKitGTK workaround**. Process breakdown after 60 s
+idle in the first run: `forge-workbench` 98.7 MB PSS, `WebKitNetworkProcess`
+26.3 MB, `WebKitWebProcess` 610.3 MB (second run within 1 MB of each). The
+window rendered the shell, explorer, README and panel:
+`docs/spike-screenshots/07-ubuntu-webkitgtk.png`.
 
-The cold start is borderline: the first boot in the job took 4148 ms, the
-measured boot 2869 ms. That needs three runs before it is called a pass, but it
-does not change the decision because the RAM limit already fails. Raw evidence:
-`docs/spike-evidence/ubuntu-49245095727-*.txt`.
+The cold start is borderline across four boots: 2869 / 2885 ms on the measured
+runs, 3302 / 4148 ms on the short probe boots. The RAM result is consistent:
+718.1 / 723.9 MB PSS, so the decision does not depend on a single sample. Raw
+evidence: `docs/spike-evidence/ubuntu-*-*.txt`.
 
 What is in place now:
 
@@ -97,8 +98,8 @@ and panel behaviours there still need the manual checklist.
 | Problems / Output tabs | **Chromium pass** | **Chromium pass**; visible in screenshot |
 | Offline (workers + WASM from bundle) | not measured | not measured |
 | Extension host starts clean | no startup error in stdout (prior pass) | no boot error in captured stdout |
-| Idle RAM ≤ 500 MB | not measured | **FAIL — 718.1 MB PSS** |
-| Cold start ≤ 4 s | 5034 ms in dev mode (not the limit benchmark) | **2869 ms** measured run; **4148 ms** first probe |
+| Idle RAM ≤ 500 MB | not measured | **FAIL — 718.1 / 723.9 MB PSS** |
+| Cold start ≤ 4 s | 5034 ms in dev mode (not the limit benchmark) | **2869 / 2885 ms** measured; **3302 / 4148 ms** probes |
 | Installer sizes / build time | not measured | `.deb` 5.4 MiB, AppImage 85.1 MiB, 197 s build |
 
 CSP used (final, in `src-tauri/tauri.conf.json`):
@@ -250,11 +251,11 @@ behind the Tauri custom protocol.
 
 - Windows release startup (`0x800700AA`) is unverified; a failure there is a
   blocker, not a footnote.
-- The Ubuntu RAM result is a single CI run on `ubuntu-latest`; repeat it to
-  confirm the 718 MB PSS. The gap to the 650 MB fallback threshold is 68 MB, so
-  normal variance is unlikely to change the decision.
-- Cold start is borderline: 2869 ms measured, 4148 ms on the first boot in the
-  same job. Three runs are needed to call it a pass.
+- Two Ubuntu CI runs on `ubuntu-latest` agree: 718.1 and 723.9 MB PSS. The gap
+  to the 650 MB fallback threshold is 68–74 MB, so normal variance is unlikely
+  to change the decision.
+- Cold start is borderline: 2869/2885 ms measured, 3302/4148 ms on probe boots.
+  It passes the 4 s limit on the measured runs, not on the slowest boot.
 - WebKitGTK memory may differ from WebView2, but Ubuntu is a required target;
   a Windows-only pass would not rescue Option B.
 - `@vscode/diff` `worker.js?esm` under WebKitGTK is unverified (not loaded on
@@ -269,10 +270,10 @@ behind the Tauri custom protocol.
 (VS Code extension shell).**
 
 The Ubuntu release build reached `FORGE_READY` and rendered correctly with no
-WebKitGTK workaround. Cold start is acceptable (2869 ms against 4 s, with one
-4148 ms first boot). Idle memory is not: **718.1 MB PSS against a 500 MB
-limit (+43.6 %)**, past spec 10's +30 % fallback threshold, with no fix
-demonstrated. The DOM-heavy workbench plus its WebKit processes is the cost;
+WebKitGTK workaround in two CI runs. Cold start is borderline but passes on the
+measured runs (2869/2885 ms against 4 s; probe boots 3302/4148 ms). Idle
+memory is not: **718.1/723.9 MB PSS against a 500 MB limit (+43.6 %/+44.8 %)**,
+past spec 10's +30 % fallback threshold, with no fix demonstrated. The DOM-heavy workbench plus its WebKit processes is the cost;
 nothing in this spike brings it near the budget.
 
 Positive findings still stand: the workbench boots as a library, Custom Views
@@ -282,16 +283,14 @@ browser engine without weakening the trust rules. Those findings transfer to
 Option C, where VS Code supplies the editor shell and the Rust core integrates
 through file providers.
 
-Windows is still unmeasured, and the Ubuntu run should be repeated. Neither is
-likely to overturn the decision unless a structural memory fix brings idle PSS
-below 650 MB. If the team wants to challenge the 500 MB budget itself, that is
+Windows is still unmeasured. It is unlikely to overturn the decision unless a
+single structural memory fix brings idle PSS below 650 MB on both platforms. If the team wants to challenge the 500 MB budget itself, that is
 a product decision, not a spike result.
 
 Next actions:
 
-1. Re-run `ubuntu-evidence` twice to confirm PSS and cold-start variance, and
-   run `scripts/measure-windows.ps1 -Runs 3` on a clean Windows login for the
-   record.
+1. Run `scripts/measure-windows.ps1 -Runs 3` on a clean Windows login for the
+   record; Ubuntu already has two consistent runs.
 2. Keep the trust-path work (overlay, hash check, review flow) as the core for
    Option C.
 3. Run `docs/SPIKE_CHECKLIST.md` by hand on Ubuntu 22.04/24.04 and Windows

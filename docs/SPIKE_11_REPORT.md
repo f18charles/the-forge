@@ -9,7 +9,7 @@ Base: `main` (spec 10 spike merged as PR #2)
 | Spec 11 item | State | Evidence |
 |---|---|---|
 | 1. Windows production measurements | **Blocked** — no Windows machine in this session | `scripts/measure-windows.ps1` now runs `-Runs 3`, reports private working set for the app + every `msedgewebview2.exe` descendant, plain working set for comparison, process list, cold start. Not executed. |
-| 2. Ubuntu evidence via CI | **Done — run 49245095727 passed** | Release bundle booted under Xvfb with **no WebKitGTK workaround**. Cold start 2869 ms (4148 ms first probe); idle **718.1 MB PSS** vs 500 MB limit; `.deb` 5.4 MiB; AppImage 85.1 MiB; build 197 s. Screenshot + raw logs in `docs/spike-screenshots/` and `docs/spike-evidence/`. |
+| 2. Ubuntu evidence via CI | **Done — run 49245095727 passed** | Two release runs booted under Xvfb with **no WebKitGTK workaround**. Cold start 2869/2885 ms (probe boots 4148/3302 ms); idle **718.1/723.9 MB PSS** vs 500 MB limit; `.deb` 5.4 MiB; AppImage 85.1 MiB; build 197 s. Screenshot + raw logs in `docs/spike-screenshots/` and `docs/spike-evidence/`. |
 | 3. Check 3/Check 1 behaviours in a browser engine | **Done** | Playwright + mocked Tauri IPC. 6/6 tests pass locally (Chrome 158) and in CI against the production `vite preview` bundle. Screenshots in `docs/spike-screenshots/`. |
 | 4. Check 2 terminal | **Not done** | No terminal backend/view; see "Does not work". |
 | 5. Report | **Done** | `docs/SPIKE_REPORT.md` updated: real Ubuntu measurements, per-check/per-OS status, workarounds, risks, **NO-GO for Option B → Option C** verdict. |
@@ -50,8 +50,7 @@ Base: `main` (spec 10 spike merged as PR #2)
 - **Idle RAM fails the limit on Ubuntu: 718.1 MB PSS vs 500 MB (+43.6 %).**
   This is past spec 10's +30 % fallback threshold and is the reason for the
   Option C recommendation.
-- Cold start is borderline: 2869 ms measured, 4148 ms on the first boot. Three
-  runs are still needed.
+- Cold start is borderline: 2869/2885 ms measured, 3302/4148 ms on probe boots.
 - **Check 2 terminal** is still missing: no `term_open`/`term_input`/
   `term_resize`/`term_close` bridge, no xterm panel, no output replay.
 - **Check 4 LSP/DAP** skipped on purpose.
@@ -95,8 +94,8 @@ CI run 49245095727 (both jobs green):
 
 ```text
 ubuntu-evidence  5m41s
-cold_start_ms=2869  forge_reported_ready_ms=1953
-idle_pss_mb=718.1   idle_rss_mb=931.2   process_count=3
+cold_start_ms=2869 / 2885   forge_reported_ready_ms=1953 / 2060
+idle_pss_mb=718.1 / 723.9   idle_rss_mb=931.2 / 937.1   process_count=3
 winning_mode=none   build_seconds=197
 browser-evidence  passed (production bundle, Playwright Chromium)
 ```
