@@ -8,7 +8,8 @@
     "ui": "pnpm --filter desktop dev:ui",
     "lint": "pnpm --filter desktop lint",
     "test:rust": "cargo test --workspace",
-    "check-case": "node scripts/check-case.mjs"
+    "check-case": "node scripts/check-case.mjs",
+    "doctor": "node scripts/doctor.mjs"
   },
   "engines": {
     "node": ">=20",
