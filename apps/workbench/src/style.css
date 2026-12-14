@@ -172,11 +172,23 @@ body,
   min-height: 0;
   display: grid;
   grid-template-columns: auto 260px 1fr 220px;
-  grid-template-rows: 1fr 180px 22px;
+  grid-template-rows: 30px auto 1fr 180px 22px;
   grid-template-areas:
+    "titlebar titlebar titlebar titlebar"
+    "banner banner banner banner"
     "activity sidebar editor aux"
     "panel panel panel panel"
     "status status status status";
+}
+
+.wb-titlebar {
+  grid-area: titlebar;
+  min-height: 0;
+}
+
+.wb-banner {
+  grid-area: banner;
+  min-height: 0;
 }
 
 .wb-activity {

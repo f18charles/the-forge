@@ -7,6 +7,9 @@ export default defineConfig({
   worker: { format: "es" },
   plugins: [react()],
   optimizeDeps: {
+    // `@vscode/diff` uses `new URL('worker.js?esm', import.meta.url)`; the
+    // import-meta-url plugin cannot resolve the query, so skip pre-bundling it.
+    exclude: ["@vscode/diff"],
     esbuildOptions: {
       plugins: [importMetaUrlPlugin],
     },

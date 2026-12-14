@@ -14,6 +14,10 @@ import { initialize } from "@codingame/monaco-vscode-api";
 import getConfigurationServiceOverride from "@codingame/monaco-vscode-configuration-service-override";
 import getDialogsServiceOverride from "@codingame/monaco-vscode-dialogs-service-override";
 import getExtensionServiceOverride from "@codingame/monaco-vscode-extensions-service-override";
+import getExplorerServiceOverride from "@codingame/monaco-vscode-explorer-service-override";
+import getBannerServiceOverride from "@codingame/monaco-vscode-view-banner-service-override";
+import getStatusBarServiceOverride from "@codingame/monaco-vscode-view-status-bar-service-override";
+import getTitleBarServiceOverride from "@codingame/monaco-vscode-view-title-bar-service-override";
 import getKeybindingsServiceOverride from "@codingame/monaco-vscode-keybindings-service-override";
 import getLanguagesServiceOverride from "@codingame/monaco-vscode-languages-service-override";
 import getMarkersServiceOverride from "@codingame/monaco-vscode-markers-service-override";
@@ -31,7 +35,7 @@ import getViewsServiceOverride, {
 } from "@codingame/monaco-vscode-views-service-override";
 import { registerFileSystemOverlay } from "@codingame/monaco-vscode-files-service-override";
 
-import { fsStat, listStaged, reportReady, workspaceRoot } from "./bridge";
+import { fsStat, listStaged, reportError, reportReady, workspaceRoot } from "./bridge";
 import { ReadOnlyFileSystemProvider, StagedFileSystemProvider } from "./fileProvider";
 
 const workerUrls: Record<string, string> = {
@@ -79,15 +83,17 @@ export async function bootWorkbench(onReady: (root: string) => void): Promise<vo
   const rootUri = vscode.Uri.file(root);
 
   const fileProvider = new ReadOnlyFileSystemProvider(root);
-  registerFileSystemOverlay(1, fileProvider);
   const stagedProvider = new StagedFileSystemProvider();
-  vscode.workspace.registerFileSystemProvider("forge-staged", stagedProvider, {
-    isReadonly: false,
-  });
+  // Must exist before initialize(): the workspace folder is resolved through it.
+  registerFileSystemOverlay(1, fileProvider);
 
   await initialize(
     {
       ...getExtensionServiceOverride({ enableWorkerExtensionHost: true }),
+      ...getExplorerServiceOverride(),
+      ...getBannerServiceOverride(),
+      ...getStatusBarServiceOverride(),
+      ...getTitleBarServiceOverride(),
       ...getModelServiceOverride(),
       ...getNotificationsServiceOverride(),
       ...getKeybindingsServiceOverride(),
@@ -126,16 +132,31 @@ export async function bootWorkbench(onReady: (root: string) => void): Promise<vo
     { userHome: vscode.Uri.file("/") } as never,
   );
 
-  const attach = (part: number, id: string) => {
+  // The public vscode API is only usable after initialize() resolves.
+  vscode.workspace.registerFileSystemProvider("forge-staged", stagedProvider, {
+    isReadonly: false,
+  });
+
+  const attach = (part: Parts, id: string) => {
     const el = document.getElementById(id);
-    if (el) attachPart(part as never, el);
+    if (!el) {
+      void reportError(`missing container ${id} for ${part}`);
+      return;
+    }
+    try {
+      attachPart(part, el);
+    } catch (e) {
+      void reportError(`attachPart ${part} failed: ${String(e)}`);
+    }
   };
-  attach(Parts.ACTIVITYBAR_PART as unknown as number, "wb-activity");
-  attach(Parts.SIDEBAR_PART as unknown as number, "wb-sidebar");
-  attach(Parts.EDITOR_PART as unknown as number, "wb-editor");
-  attach(Parts.PANEL_PART as unknown as number, "wb-panel");
-  attach(Parts.STATUSBAR_PART as unknown as number, "wb-status");
-  attach(Parts.AUXILIARYBAR_PART as unknown as number, "wb-aux");
+  attach(Parts.TITLEBAR_PART, "wb-titlebar");
+  attach(Parts.BANNER_PART, "wb-banner");
+  attach(Parts.ACTIVITYBAR_PART, "wb-activity");
+  attach(Parts.SIDEBAR_PART, "wb-sidebar");
+  attach(Parts.EDITOR_PART, "wb-editor");
+  attach(Parts.PANEL_PART, "wb-panel");
+  attach(Parts.STATUSBAR_PART, "wb-status");
+  attach(Parts.AUXILIARYBAR_PART, "wb-aux");
 
   window.addEventListener("resize", () => {
     // VSCode lays out on window resize; the tab switch fires this too.

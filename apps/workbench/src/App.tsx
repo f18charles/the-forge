@@ -7,6 +7,7 @@ import {
   type PendingFile,
 } from "./bridge";
 import { bootWorkbench, openStagedDiff } from "./workbench";
+import { reportError } from "./bridge";
 
 type Tab = "agents" | "file" | "arch";
 
@@ -113,6 +114,7 @@ export default function App() {
     bootWorkbench(setRoot).catch((e) => {
       console.error("workbench boot failed", e);
       setRoot(`boot failed: ${String(e)}`);
+      void reportError(`workbench boot failed: ${String(e)}`);
     });
   }, []);
 
@@ -152,6 +154,8 @@ export default function App() {
         <section className="pane" style={{ display: tab === "file" ? "flex" : "none" }}>
           <ReviewDock />
           <div className="wb-grid">
+            <div id="wb-titlebar" className="wb-titlebar" />
+            <div id="wb-banner" className="wb-banner" />
             <div id="wb-activity" className="wb-activity" />
             <div id="wb-sidebar" className="wb-sidebar" />
             <div id="wb-editor" className="wb-editor" />

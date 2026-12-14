@@ -1,10 +1,13 @@
-import React from "react";
-import ReactDOM from "react-dom/client";
-import App from "./App";
-import "./style.css";
+// Runs before the workbench modules so boot failures are visible in stdout.
+import { reportError } from "./bridge";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+window.addEventListener("error", (e) => {
+  void reportError(`window error: ${e.message} @ ${e.filename}:${e.lineno}`);
+});
+window.addEventListener("unhandledrejection", (e) => {
+  void reportError(`unhandled rejection: ${String(e.reason)}`);
+});
+
+void import("./boot").catch((e) => {
+  void reportError(`module import failed: ${String(e)}`);
+});

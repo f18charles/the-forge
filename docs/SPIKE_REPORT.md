@@ -16,20 +16,23 @@ React **18.3.1**, TypeScript **5.6.x**, Tauri **2**.
 
 ## Check 1 — workbench runs in Tauri on both OSes (blocker)
 
-Status: **unverified**. Code path exists and the production web bundle builds
-(`pnpm --filter workbench build:ui` → 3134 modules, WASM and workers emitted).
-The Tauri shell compiles (`cargo check -p forge-workbench`). No window was
-launched, so none of the behavioural evidence exists yet.
+Status: **boots on Windows; visual checks and Ubuntu still open.**
+
+Run evidence (Windows, `pnpm --filter workbench tauri dev`): the window opens,
+`FORGE_READY 5034` is printed (dev-mode Vite, so not comparable to the
+production cold-start limit), and stdout has no boot errors. Rendering,
+Quick Open, panels and the tab-survival behaviour were not verified by eye in
+this headless session — the user was asked to confirm.
 
 | Item | Windows | Ubuntu |
 |---|---|---|
-| App starts, explorer shows project, file opens with colors | not measured | not measured |
+| App starts, explorer shows project, file opens with colors | boots; visuals unconfirmed | not measured |
 | Ctrl+P / Ctrl+Shift+P | not measured | not measured |
 | Problems / Output tabs | not measured | not measured |
 | Offline (workers + WASM from bundle) | not measured | not measured |
-| Extension host starts clean | not measured | not measured |
+| Extension host starts clean | no startup error in stdout | not measured |
 | Idle RAM ≤ 500 MB | not measured | not measured |
-| Cold start ≤ 4 s | not measured | not measured |
+| Cold start ≤ 4 s | 5034 ms in dev mode (not the limit benchmark) | not measured |
 | Installer sizes / build time | not measured | not measured |
 
 What is in place for the measurement: `scripts/measure-windows.ps1`,
@@ -112,6 +115,21 @@ to `forge-staged:` documents as virtual documents.
    It did not fail the build, but it needs watching on WebKitGTK.
 7. Terminal service skipped (Check 2); Output/Markers/Search/SCM services are
    included so the panel tabs render.
+8. `safe_join` rejects an empty path, so `fs_stat("")` could not describe the
+   workspace root. The spike commands map `""` to the root for stat/read-dir
+   only; file reads stay strict.
+9. `Parts` values are strings, not numbers; casting them broke `attachPart`
+   with "Part not found". Pass the enum member directly.
+10. The `file:` overlay must be registered **before** `initialize()` (the
+    workspace folder is resolved through it), while the public
+    `vscode.workspace.registerFileSystemProvider` only works **after** it.
+11. `attachPart` throws for parts whose services are missing (activity bar,
+    status bar, title bar, banner, explorer). Those service overrides are now
+    imported; each attach is guarded and reported instead of aborting boot.
+12. Running the raw `cargo build` binary (not `tauri dev`) hit WebView2
+    `0x800700AA` "resource in use" in this session, likely a stale WebView2
+    process/user-data lock left by earlier kills. `tauri dev` launches fine;
+    recheck the standalone binary on a clean login before measuring.
 
 ## Services that worked / did not
 

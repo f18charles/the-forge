@@ -29,6 +29,7 @@ fn root_from_env() -> PathBuf {
 }
 
 pub fn run() {
+    println!("FORGE_BOOT starting");
     let state = SpikeState::new(root_from_env());
     tauri::Builder::default()
         .manage(state)

@@ -23,6 +23,22 @@ fn resolve(root: &Path, path: &str) -> Result<std::path::PathBuf, ForgeError> {
     safe_join(root, path)
 }
 
+/// `safe_join` rejects an empty path; the workspace root is the one allowed
+/// exception (providers stat/read the folder itself).
+fn resolve_dir(root: &Path, path: &str) -> Result<std::path::PathBuf, ForgeError> {
+    if path.is_empty() {
+        Ok(root.to_path_buf())
+    } else {
+        safe_join(root, path)
+    }
+}
+
+/// Prints a boot failure so a headless run can explain a blank window.
+#[tauri::command]
+pub fn report_error(message: String) {
+    println!("FORGE_ERROR {message}");
+}
+
 /// Prints the ready marker the measurement scripts wait for.
 #[tauri::command]
 pub fn report_ready(ms: u64) {
@@ -36,7 +52,7 @@ pub fn workspace_root(state: State<'_, SpikeState>) -> String {
 
 #[tauri::command]
 pub fn fs_stat(state: State<'_, SpikeState>, path: String) -> Result<Stat, ForgeError> {
-    let abs = resolve(&state.root, &path)?;
+    let abs = resolve_dir(&state.root, &path)?;
     let meta = std::fs::metadata(&abs)
         .map_err(|e| ForgeError::not_found(format!("stat {path}: {e}")))?;
     Ok(Stat { is_dir: meta.is_dir(), size: meta.len() })
@@ -47,7 +63,7 @@ pub fn fs_read_dir(
     state: State<'_, SpikeState>,
     path: String,
 ) -> Result<Vec<DirEntry>, ForgeError> {
-    let abs = resolve(&state.root, &path)?;
+    let abs = resolve_dir(&state.root, &path)?;
     let mut out = Vec::new();
     for entry in std::fs::read_dir(&abs)
         .map_err(|e| ForgeError::io(format!("read_dir {path}: {e}")))?
@@ -143,6 +159,7 @@ pub fn dev_stage_file(
 macro_rules! handler_list {
     () => {
         tauri::generate_handler![
+            report_error,
             report_ready,
             workspace_root,
             fs_stat,
@@ -162,6 +179,7 @@ macro_rules! handler_list {
 macro_rules! handler_list {
     () => {
         tauri::generate_handler![
+            report_error,
             report_ready,
             workspace_root,
             fs_stat,

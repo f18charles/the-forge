@@ -20,6 +20,10 @@ export interface DirEntry {
   isDir: boolean;
 }
 
+export async function reportError(message: string): Promise<void> {
+  return invoke<void>("report_error", { message });
+}
+
 export async function reportReady(ms: number): Promise<void> {
   return invoke<void>("report_ready", { ms });
 }
